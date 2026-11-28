@@ -805,6 +805,11 @@
     background-repeat: no-repeat; background-position: right 8px center; padding-right: 26px;
   }
   .prod-filter-group select:focus { border-color: var(--brand); }
+  .prod-filter-group input[type="date"] {
+    padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 12px;
+    color: var(--text); background: var(--surface-2); font-family: 'DM Sans', sans-serif; outline: none;
+  }
+  .prod-filter-group input[type="date"]:focus { border-color: var(--brand); }
 
   .prod-toggle-group { display: flex; flex-direction: column; gap: 4px; }
   .prod-toggle-group label.top-label {
@@ -1974,6 +1979,14 @@
         <label>Cadastro até</label>
         <input type="date" id="f-cadastro-ate" onchange="onFilterChangeCadastro()">
       </div>
+      <div class="filter-group">
+        <label>Instalação de</label>
+        <input type="date" id="f-instalacao-de" onchange="onFilterChangeCadastro()" title="Filtra pela coluna DATA INSTALAÇÃO da base">
+      </div>
+      <div class="filter-group">
+        <label>Instalação até</label>
+        <input type="date" id="f-instalacao-ate" onchange="onFilterChangeCadastro()" title="Filtra pela coluna DATA INSTALAÇÃO da base">
+      </div>
       <div class="filter-group filter-group-full-mobile" style="min-width:220px">
         <label>Buscar (CNPJ, razão social, vinculado ou nº)</label>
         <input type="text" id="f-busca" placeholder="Digite para buscar..." oninput="onFilterChange('busca')" autocomplete="off">
@@ -2028,6 +2041,14 @@
       <div class="filter-group">
         <label>Cadastro até</label>
         <input type="date" id="gf-cadastro-ate" onchange="gfRefresh()">
+      </div>
+      <div class="filter-group">
+        <label>Instalação de</label>
+        <input type="date" id="gf-instalacao-de" onchange="gfRefresh()" title="Filtra pela coluna DATA INSTALAÇÃO da base">
+      </div>
+      <div class="filter-group">
+        <label>Instalação até</label>
+        <input type="date" id="gf-instalacao-ate" onchange="gfRefresh()" title="Filtra pela coluna DATA INSTALAÇÃO da base">
       </div>
       <div class="filter-group filter-group-full-mobile" style="min-width:220px">
         <label>Buscar (CNPJ, razão social, vinculado ou nº)</label>
@@ -2165,6 +2186,14 @@
           <button class="dropdown-btn" onclick="toggleDropdown('dd-content-prod-tag')">Todas <span>▼</span></button>
           <div class="dropdown-content" id="dd-content-prod-tag"></div>
         </div>
+      </div>
+      <div class="prod-filter-group" style="min-width:140px">
+        <label>Instalação de</label>
+        <input type="date" id="prod-instalacao-de" onchange="prodAoFiltrar('instalacao')" title="Filtra pela coluna DATA INSTALAÇÃO da base">
+      </div>
+      <div class="prod-filter-group" style="min-width:140px">
+        <label>Instalação até</label>
+        <input type="date" id="prod-instalacao-ate" onchange="prodAoFiltrar('instalacao')" title="Filtra pela coluna DATA INSTALAÇÃO da base">
       </div>
       <div class="prod-toggle-group">
         <label class="top-label">Receita</label>
@@ -4183,6 +4212,19 @@ function linhaDentroDoPeriodoCadastro(r, de, ate) {
   if (ate && d > ate) return false;
   return true;
 }
+// Filtro "Instalação" (De/Até) — coluna DATA INSTALAÇÃO da base. Mesma regra do Cadastro: linha sem a
+// data não entra quando o filtro está ativo; "até" inclui o dia inteiro.
+function getFiltroInstalacao(idDe = 'f-instalacao-de', idAte = 'f-instalacao-ate') {
+  return getFiltroCadastro(idDe, idAte);
+}
+function linhaDentroDoPeriodoInstalacao(r, de, ate) {
+  if (!de && !ate) return true;
+  const d = parseDataRefBR(r['DATA INSTALAÇÃO']);
+  if (!d) return false;
+  if (de  && d < de)  return false;
+  if (ate && d > ate) return false;
+  return true;
+}
 // Mesmo cuidado de toggleGerReceita(): render() sozinho redesenha
 // table-area com a tabela resumo, perdendo o drill-down se o usuário
 // trocar a data de Cadastro no meio de uma tela de status.
@@ -4393,6 +4435,7 @@ function render() {
   const buscaLower  = buscaRaw.toLowerCase();
   const buscaDigits = buscaRaw.replace(/\D/g, '');
   const { de: cadastroDe, ate: cadastroAte } = getFiltroCadastro();
+  const { de: instalDe, ate: instalAte } = getFiltroInstalacao();
 
   const cats = ["GERAL", "GROSS", "RENOVAÇÃO", "BL", "TITULARIDADE", "SERV. DIGITAIS"];
   let metrics = {};
@@ -4424,6 +4467,7 @@ function render() {
     if (tag       !== 'Todas' && rtag !== tag)            return;
     if (!linhaBateBusca(r, buscaLower, buscaDigits))      return;
     if (!linhaDentroDoPeriodoCadastro(r, cadastroDe, cadastroAte)) return;
+    if (!linhaDentroDoPeriodoInstalacao(r, instalDe, instalAte)) return;
 
     totalRows++;
     if (buscaLower) linhasBusca.push(r);
@@ -4790,6 +4834,7 @@ function drillFila(categoria, fila) {
   const buscaLower  = buscaRaw.toLowerCase();
   const buscaDigits = buscaRaw.replace(/\D/g, '');
   const { de: cadastroDe, ate: cadastroAte } = getFiltroCadastro();
+  const { de: instalDe, ate: instalAte } = getFiltroInstalacao();
 
   const escopo = getEscopoTravado();
   let filtered = ALL_DATA.filter(r => {
@@ -4812,6 +4857,7 @@ function drillFila(categoria, fila) {
     if (tag       !== 'Todas' && rtag !== tag)            return false;
     if (!linhaBateBusca(r, buscaLower, buscaDigits))      return false;
     if (!linhaDentroDoPeriodoCadastro(r, cadastroDe, cadastroAte)) return false;
+    if (!linhaDentroDoPeriodoInstalacao(r, instalDe, instalAte)) return false;
     if (filaR !== fila) return false;
     // sempre restringir aos 4 grupos mapeados
     if (!grupoKey) return false;
@@ -4885,6 +4931,10 @@ function drillFila(categoria, fila) {
   if (cadastroDe || cadastroAte) {
     const fmtCad = d => d.toLocaleDateString('pt-BR');
     ctxParts.push(`Cadastro: ${cadastroDe ? fmtCad(cadastroDe) : '…'} – ${cadastroAte ? fmtCad(cadastroAte) : '…'}`);
+  }
+  if (instalDe || instalAte) {
+    const fmtIns = d => d.toLocaleDateString('pt-BR');
+    ctxParts.push(`Instalação: ${instalDe ? fmtIns(instalDe) : '…'} – ${instalAte ? fmtIns(instalAte) : '…'}`);
   }
   const ctxLabel = escapeHtml(ctxParts.join(' › '));
 
@@ -5076,6 +5126,7 @@ function gfKey(r) {
 function gfLerFiltros() {
   const buscaRaw = (document.getElementById('gf-busca')?.value || '').trim();
   const { de, ate } = getFiltroCadastro('gf-cadastro-de', 'gf-cadastro-ate');
+  const { de: instalDe, ate: instalAte } = getFiltroInstalacao('gf-instalacao-de', 'gf-instalacao-ate');
   return {
     estado: document.getElementById('gf-estado')?.value || 'Todos',
     gestores: getCheckedValuesDd('dd-content-gf-gestor'),
@@ -5086,6 +5137,7 @@ function gfLerFiltros() {
     buscaDigits: buscaRaw.replace(/\D/g, ''),
     cadastroDe: de,
     cadastroAte: ate,
+    instalDe, instalAte,
     receita: !!document.getElementById('gf-exibir-receita')?.checked,
     // fatores de comissão só fazem sentido sobre a receita
     fatores: !!document.getElementById('gf-exibir-receita')?.checked && !!document.getElementById('gf-aplicar-fatores')?.checked,
@@ -5103,6 +5155,7 @@ function gfLinhaPassa(r, f, escopo) {
   if (f.tag !== 'Todas' && (r['TAGS ATIVIDADE'] || '') !== f.tag) return false;
   if (!linhaBateBusca(r, f.buscaLower, f.buscaDigits)) return false;
   if (!linhaDentroDoPeriodoCadastro(r, f.cadastroDe, f.cadastroAte)) return false;
+  if (!linhaDentroDoPeriodoInstalacao(r, f.instalDe, f.instalAte)) return false;
   return true;
 }
 
@@ -7685,6 +7738,7 @@ async function renderProducao() {
   const filtroGrupo  = document.getElementById('prod-grupo').value;
   const statusArr    = [...prodStatusSelecionados];
   const escopo = getEscopoTravado();
+  const { de: instalDe, ate: instalAte } = getFiltroInstalacao('prod-instalacao-de', 'prod-instalacao-ate');
 
   const resultArea = document.getElementById('prod-result-area');
 
@@ -7771,6 +7825,9 @@ async function renderProducao() {
 
     // Filtro status
     if (!statusArr.includes(fila)) return;
+
+    // Filtro DATA INSTALAÇÃO (de/até)
+    if (!linhaDentroDoPeriodoInstalacao(r, instalDe, instalAte)) return;
 
     // Filtro Convergência: só conta a quantidade dos casos que de fato
     // convergem com NET PJ - VIRTUA no mesmo CNPJ (e vice-versa). Outros
@@ -8029,6 +8086,7 @@ async function renderProducao() {
 
   // Avisos sobre meses não encontrados na planilha
   const avisos = [];
+  if ((instalDe || instalAte) && (mostrarComparativo || mostrarMeses)) avisos.push('Os comparativos (MOM/TRI/meses) ignoram o filtro de data de instalação');
   if (mostrarComparativo && prodExibirMOM && comparativo.momErro) avisos.push(`MOM: ${comparativo.momErro}`);
   if (mostrarComparativo && prodExibirTRI && comparativo.triErro) avisos.push(`TRI: ${comparativo.triErro}`);
   if (mostrarComparativo && prodExibirTRI && !comparativo.triErro && comparativo.triMeses < 3) {

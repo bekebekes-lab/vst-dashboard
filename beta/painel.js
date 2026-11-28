@@ -303,7 +303,7 @@ export function criarPainel(host, ctx) {
     opcoes();
     const agg = agregar();
     desenharProgresso();
-    $('#pn-nota').textContent = 'Filtros da barra de cima (Status, UF, Gestor, Equipe, Consultor, Tag) valem aqui; data de cadastro e busca não.' + (comCom ? ' Comissão = receita × fatores do Simulador 2.0 de cada mês (Gross: Voz Novo + Portabilidade).' : '');
+    $('#pn-nota').textContent = 'Filtros da barra de cima (Status, UF, Gestor, Equipe, Consultor, Tag) valem aqui; datas de cadastro e de instalação e busca não.' + (comCom ? ' Comissão = receita × fatores do Simulador 2.0 de cada mês (Gross: Voz Novo + Portabilidade).' : '');
 
     // por dimensão
     const dimNome = DIMS.find(d => d[0] === st.dim)[1];

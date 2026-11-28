@@ -209,8 +209,10 @@ function montarFiltros() {
       <label class="chip chip-sel"><span>UF</span><select id="f-uf" aria-label="UF"></select></label>
       <div id="f-gestor"></div><div id="f-equipe"></div><div id="f-consultor"></div>
       <label class="chip chip-sel"><span>Tag/Unidade</span><select id="f-tag" aria-label="Tag ou unidade"></select></label>
-      <label class="chip chip-data" title="Filtra pela data de CADASTRO do pedido">${icone('calendar', 15)}
+      <label class="chip chip-data" title="Filtra pela data de CADASTRO do pedido">${icone('calendar', 15)}<span class="ate">Cadastro</span>
         <input type="date" id="f-de" aria-label="Cadastro a partir de"><span class="ate">até</span><input type="date" id="f-ate" aria-label="Cadastro até"></label>
+      <label class="chip chip-data" title="Filtra pela coluna DATA INSTALAÇÃO da base">${icone('calendar', 15)}<span class="ate">Instalação</span>
+        <input type="date" id="f-di" aria-label="Instalação a partir de"><span class="ate">até</span><input type="date" id="f-ai" aria-label="Instalação até"></label>
       <label class="busca">${icone('search', 16)}<input type="search" id="f-busca" placeholder="Buscar CNPJ ou razão social" aria-label="Buscar CNPJ ou razão social" autocomplete="off"></label>
       <button type="button" class="btn btn-fantasma" id="f-limpar">Limpar filtros</button>
     </div>
@@ -233,6 +235,8 @@ function montarFiltros() {
   const dataLocal = (raw, fim) => { if (!raw) return null; const [y, m, d] = raw.split('-').map(Number); return fim ? new Date(y, m - 1, d, 23, 59, 59, 999) : new Date(y, m - 1, d); };
   $('#f-de').addEventListener('change', e => { S.filtros.de = dataLocal(e.target.value, false); aoMudarFiltro(); });
   $('#f-ate').addEventListener('change', e => { S.filtros.ate = dataLocal(e.target.value, true); aoMudarFiltro(); });
+  $('#f-di').addEventListener('change', e => { S.filtros.di = dataLocal(e.target.value, false); aoMudarFiltro(); });
+  $('#f-ai').addEventListener('change', e => { S.filtros.ai = dataLocal(e.target.value, true); aoMudarFiltro(); });
   let t;
   $('#f-busca').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { S.filtros.busca = e.target.value; aoMudarFiltro(); }, 300); });
   $('#f-limpar').addEventListener('click', () => { S.filtros = filtrosVazios(); sincronizarCamposFiltro(); aoMudarFiltro(); });
@@ -242,6 +246,7 @@ function sincronizarCamposFiltro() {
   const f = S.filtros;
   $('#f-busca').value = f.busca || '';
   $('#f-de').value = f.de ? toISO(f.de) : ''; $('#f-ate').value = f.ate ? toISO(f.ate) : '';
+  $('#f-di').value = f.di ? toISO(f.di) : ''; $('#f-ai').value = f.ai ? toISO(f.ai) : '';
 }
 const toISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -269,6 +274,7 @@ function atualizarOpcoesFiltro() {
   if (f.tag !== 'Todas') ativos.push(`Tag: ${f.tag}`);
   [['Gestor', f.gestores], ['Equipe', f.equipes], ['Consultor', f.consultores]].forEach(([n, v]) => { if (v.length) ativos.push(`${n}: ${v.length > 2 ? v.length + ' selec.' : v.join(', ')}`); });
   if (f.de || f.ate) ativos.push(`Cadastro: ${f.de ? f.de.toLocaleDateString('pt-BR') : '…'} → ${f.ate ? f.ate.toLocaleDateString('pt-BR') : '…'}`);
+  if (f.di || f.ai) ativos.push(`Instalação: ${f.di ? f.di.toLocaleDateString('pt-BR') : '…'} → ${f.ai ? f.ai.toLocaleDateString('pt-BR') : '…'}`);
   const r = mesReferencia();
   ativos.unshift(`Período: ${ehLive() ? 'Live · ' : ''}${rotuloMes(r.mm, r.yyyy)}`);
   $('#filtros-ativos').innerHTML = ativos.map(a => `<span class="tag">${esc(a)}</span>`).join('');
@@ -418,7 +424,7 @@ function mudarVisao(id, atualizarHash = true) {
 // Mês anterior "até o mesmo dia" (por CADASTRO) com os mesmos filtros; sem data de cadastro entra normal.
 function agregarMesAnterior() {
   const f = S.filtros;
-  if (f.de || f.ate) return { indisponivel: 'Com filtro de data de cadastro a comparação com o mês anterior fica desligada.' };
+  if (f.de || f.ate || f.di || f.ai) return { indisponivel: 'Com filtro de data de cadastro ou de instalação a comparação com o mês anterior fica desligada.' };
   const ref = mesReferencia(), ant = mesAnterior(ref.mm, ref.yyyy);
   const aba = abaDoMes(ant.mm, ant.yyyy);
   if (!aba) return { indisponivel: `Aba de ${ant.mm}/${ant.yyyy} não encontrada na planilha.` };

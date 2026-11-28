@@ -268,7 +268,6 @@ export function criarProducao(host, ctx) {
     atualizarOpcoes();
     const elegivel = elegivelComparativo(c.f, fp.grupo);
     if (!elegivel) { st.mom = false; st.tri = false; st.meses.clear(); }
-    if (c.f.de || c.f.ate) { /* comparativos ignoram a data de cadastro: aviso abaixo */ }
     desenharControles(c, elegivel);
     const agg = agregarProducao(c.rows, c.f, fp, st.dim, c.escopo);
     const querComp = elegivel && (st.mom || st.tri || st.meses.size);
@@ -284,7 +283,7 @@ export function criarProducao(host, ctx) {
     if (comp) { if (st.mom) partes.push('mês anterior'); if (st.tri) partes.push(`média do trimestre (${comp.triMeses} meses)`); if (st.meses.size) partes.push(`${st.meses.size} mês(es) selecionado(s)`); }
     $('#p-sub').textContent = `${agg.cols.length} status · ${fmtInt(agg.totalQtd)} registros${partes.length ? ' · comparando contra ' + partes.join(' e ') : ''}`;
     $('#p-avisos').innerHTML = (comp && comp.avisos.length ? `<div class="alerta alerta-erro">${comp.avisos.map(esc).join(' · ')}</div>` : '') +
-      (comp && (c.f.de || c.f.ate) ? '<div class="alerta alerta-info">Os comparativos ignoram o filtro de data de cadastro.</div>' : '');
+      (comp && (c.f.de || c.f.ate || c.f.di || c.f.ai) ? '<div class="alerta alerta-info">Os comparativos ignoram os filtros de data de cadastro e de instalação.</div>' : '');
     if (!agg.cols.length || !agg.linhas.length) { $('#p-corpo').innerHTML = '<div class="vazio">Nenhum dado para os filtros selecionados.</div>'; return; }
 
     const fmtCel = (cel) => cel.qtd === 0 ? '<span class="zero">—</span>' : `<b>${fmtInt(cel.qtd)}</b>${rec ? `<small>${fmtMoeda(cel.rec)}</small>` : ''}`;

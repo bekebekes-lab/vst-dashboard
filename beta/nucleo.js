@@ -112,7 +112,7 @@ export function linhaDentroDoEscopo(r, escopo) {
 // ── filtros ─────────────────────────────────────────────────────────────────
 // statusModo: 'todos' | 'aprovado' | 'ativo' | 'custom' (lista em `status`)
 export function filtrosVazios() {
-  return { uf: 'Todos', gestores: [], equipes: [], consultores: [], tag: 'Todas', busca: '', de: null, ate: null, statusModo: 'todos', status: [] };
+  return { uf: 'Todos', gestores: [], equipes: [], consultores: [], tag: 'Todas', busca: '', de: null, ate: null, di: null, ai: null, statusModo: 'todos', status: [] };
 }
 
 // Grupos de UF (UF BL da Produção). Regra num único lugar; as UFs soltas vêm da base.
@@ -162,6 +162,8 @@ export function filtrar(rows, f, escopo, ignorar = []) {
   const filas = ig.has('status') ? null : filasPermitidas(f);
   const de = ig.has('data') ? null : f.de;
   const ate = ig.has('data') ? null : f.ate;
+  const di = ig.has('data') ? null : f.di;   // DATA INSTALAÇÃO (de / até)
+  const ai = ig.has('data') ? null : f.ai;
   return rows.filter(r => {
     const eq = r['EQUIPE'];
     if (!linhaDentroDoEscopo(r, escopo)) return false;
@@ -180,6 +182,12 @@ export function filtrar(rows, f, escopo, ignorar = []) {
       if (!d) return false;
       if (de && d < de) return false;
       if (ate && d > ate) return false;
+    }
+    if (di || ai) {
+      const d = parseDataBR(r['DATA INSTALAÇÃO']);
+      if (!d) return false;
+      if (di && d < di) return false;
+      if (ai && d > ai) return false;
     }
     return true;
   });

@@ -28,6 +28,7 @@ export const COLUNAS_CRM = {
   'CPF/CNPJ': { apelidos: ['CPF CNPJ', 'CNPJ', 'CPF-CNPJ', 'CNPJ CLIENTE'] },
   'VALOR UNIT': { apelidos: ['VALOR UNITARIO', 'VLR UNIT'] },
   'DATA REF': { apelidos: ['DATA REFERENCIA', 'DATA DE REFERENCIA'] },
+  'DATA INSTALAÇÃO': { apelidos: ['DATA INSTALACAO', 'DATA DE INSTALACAO', 'DT INSTALACAO', 'INSTALACAO'] },
   'SOLICITACAO': { apelidos: ['DATA SOLICITACAO', 'DATA DE SOLICITACAO'] },
   'TAGS ATIVIDADE': { apelidos: ['TAGS DA ATIVIDADE'] },
   'UF': { apelidos: ['UF INSTALACAO', 'ESTADO INSTALACAO'] },
