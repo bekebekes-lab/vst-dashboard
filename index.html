@@ -1726,6 +1726,38 @@
   /* filtros distribuídos pela linha inteira (antes: 5 colunas fixas, a 2ª linha ficava pela metade) */
   .filters-bar { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 8px 14px; }
 
+  /* ─── Telas médias (Mac com janela ~1000–1400px, iPad na horizontal/vertical) ───
+     Ajuste por LARGURA da tela, não por sistema: o mesmo Mac muda de largura ao redimensionar a
+     janela, e o iPad se apresenta como Mac no Safari. Achado real (print do Mac a ~1000px, 05/12/26):
+       • os dropdowns Gestor/Equipe/Consultor ficavam 12px mais largos que a coluna (item de grade sem
+         min-width:0) e invadiam o vizinho; o da Busca empurrava a página para o lado (rolagem horizontal);
+       • campos de data e busca não ocupavam a coluna (larguras diferentes lado a lado);
+       • o dropdown tinha margem de 6px em cima e ficava desalinhado dos selects;
+       • o rótulo longo da Busca quebrava em 2 linhas e desalinhava a fileira. */
+  /* !important: alguns grupos trazem min-width inline (190/220px) que, na grade, só faziam o campo
+     passar por cima da coluna vizinha — a grade já garante 165px por coluna */
+  .filters-bar > .filter-group { min-width: 0 !important; }
+  .filters-bar .custom-dropdown { min-width: 0; margin-top: 0; }
+  .filters-bar .filter-group select,
+  .filters-bar .filter-group input[type="text"],
+  .filters-bar .filter-group input[type="date"],
+  .filters-bar .filter-group input[type="search"],
+  .filters-bar .filter-group input[type="number"],
+  .filters-bar .dropdown-btn { width: 100%; max-width: 100%; }
+  .filters-bar .filter-group > label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (min-width: 769px) and (max-width: 1399px) {
+    /* abas do cabeçalho mais compactas: cabem em 1 linha a partir de ~1280px e, abaixo disso,
+       quebram em 2 linhas equilibradas em vez de sobrar uma aba sozinha na 2ª linha */
+    .app-header .tabs-nav { padding: 0 12px 6px; row-gap: 2px; }
+    .app-header .tab-btn { font-size: 10.5px; letter-spacing: .03em; padding: 6px 8px; }
+    .app-header #tab-btn-conectividade, .app-header #tab-btn-pedidos { margin: 1px 2px 1px 6px; padding: 5px 10px; font-size: 10.5px; }
+    .app-header .topbar { padding: 7px 14px 0; gap: 10px; }
+  }
+  @media (min-width: 769px) and (max-width: 1199px) {
+    /* 6 cartões lado a lado em ~1000px ficavam espremidos (números e filas cortados): 3 por linha */
+    .metrics-grid:not(.gf-grid) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+
   /* ─── Painel: tipografia e botões da referência (BI) ───
      Segoe UI (a fonte do Power BI; cai em Tahoma/system-ui fora do Windows), botões brancos com
      borda preta e o ativo em vermelho, filtros em vermelho sólido com texto branco. */
