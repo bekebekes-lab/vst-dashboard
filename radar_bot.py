@@ -255,6 +255,30 @@ def login(page):
 
     page.wait_for_url(lambda url: "login" not in url, timeout=60_000)
     page.screenshot(path=str(DOWNLOAD_DIR / "04_pos_login.png"))
+
+    # Senha vencida — achado real (falha_consulta_227.png, 05/12/2026): o
+    # Salesforce aceita usuário/senha/2FA e manda pra tela "Alterar sua
+    # senha" (/_ui/system/security/ChangePassword). A URL não contém
+    # "login", então o wait_for_url acima passava e o bot seguia como se
+    # tivesse logado; toda consulta nova virava "Erro" (timeout no modal de
+    # tipo de registro) e as em andamento nunca liam resultado — por dias,
+    # sem ninguém perceber. Para aqui com erro claro: a execução fica
+    # vermelha no GitHub e as consultas pendentes continuam "pendente"
+    # (não viram "erro"), prontas pra rodar assim que a senha for trocada.
+    troca_de_senha = "changepassword" in page.url.lower()
+    if not troca_de_senha:
+        try:
+            page.locator("input#newpassword").or_(page.get_by_text("Alterar sua senha")).first.wait_for(state="attached", timeout=3_000)
+            troca_de_senha = True
+        except Exception:
+            pass
+    if troca_de_senha:
+        page.screenshot(path=str(DOWNLOAD_DIR / "senha_vencida.png"))
+        raise RuntimeError(
+            "SENHA DO RADAR VENCIDA: o Salesforce está pedindo para alterar a senha. "
+            "Troque a senha entrando no Radar pelo navegador e atualize o segredo "
+            "RADAR_PASS no GitHub (Settings > Secrets and variables > Actions)."
+        )
     log.info("Login OK.")
 
 
