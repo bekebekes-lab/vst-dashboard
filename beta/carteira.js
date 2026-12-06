@@ -3,9 +3,11 @@
 // clientes, detalhe do cliente e extração em CSV. Reproduz renderCarteiraOverview/carteiraBlocoProduto/
 // renderCarteiraBusca/carteiraExportarCsv do index.html (~14060-15230).
 //
-// Não migrado ainda: o "Comparativo (churn entre carteiras)". A trava do servidor (api/sheets.js: a
-// Carteira só vai para admin/admin_beta ou quem tem acesso extra, e por unidade para gestor/supervisão)
-// continua valendo; a exportação CSV segue bloqueada para gestor e supervisão.
+// Também o "Comparativo (churn entre carteiras)" (index.html renderCarteiraComparativo ~14833): compara
+// por CNPJ a base selecionada com uma ou mais bases ANTERIORES e lista quem saiu da carteira, cancelou
+// tudo (continua na planilha, sem linha ativa) ou cancelou parte das linhas. A trava do servidor
+// (api/sheets.js: a Carteira só vai para admin/admin_beta ou quem tem acesso extra, e por unidade para
+// gestor/supervisão) continua valendo; a exportação CSV segue bloqueada para gestor e supervisão.
 
 import * as C from './carteira-dados.js';
 import { esc, icone, fmtInt, criarMultiSelect, prefs } from './ui.js';
@@ -15,9 +17,33 @@ const CORES_CLASSE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#0
 const LIMITE = 200;
 const pct = (v, t) => (t ? Math.round((v / t) * 100) : 0);
 
+// ── Comparativo (churn entre carteiras) ─────────────────────────────────────
+const ROT_TIPO = { saiu_da_carteira: 'Saiu da carteira', sem_linha_ativa: 'Cancelou (sem linha ativa)', reduziu_linhas: 'Cancelou parcialmente' };
+const COR_TIPO = { saiu_da_carteira: 'var(--erro-600)', sem_linha_ativa: '#c47f00', reduziu_linhas: '#2a78d6' };
+// num: ordena do maior para o menor no 1º clique; texto começa A-Z
+const COLS_COMP = [
+  { k: 'cnpj', r: 'CNPJ', v: x => x.linha['CNPJ'] || '' },
+  { k: 'razao', r: 'Razão Social', v: x => x.linha['Razão Social'] || '' },
+  { k: 'unidade', r: 'Unidade', v: x => C.unidade(x.linha) },
+  { k: 'cidadeuf', r: 'Cidade/UF', v: x => `${x.linha['DSC_MUNICIPIO'] || ''}/${x.linha['UF'] || ''}` },
+  { k: 'vozAntes', r: 'Voz antes', num: true, v: x => x.vozAntes },
+  { k: 'vozAgora', r: 'Voz agora', num: true, v: x => x.vozAgora },
+  { k: 'blAntes', r: 'BL antes', num: true, v: x => x.blAntes },
+  { k: 'blAgora', r: 'BL agora', num: true, v: x => x.blAgora },
+  { k: 'classe', r: 'Classe', v: x => x.linha['Classificação'] || '' },
+  { k: 'situacao', r: 'Situação', v: x => ROT_TIPO[x.tipo] || '' },
+  { k: 'pico', r: 'Pico de linhas em', num: true, v: x => x.baseOrdem },
+];
+const ehAnterior = (b, a) => (b.ano !== a.ano ? b.ano < a.ano : b.mes !== a.mes ? b.mes < a.mes : b.versao < a.versao);
+const digitosCnpj = r => (r['CNPJ'] || '').replace(/\D/g, '');
+// O mapa de cabeçalhos de carteira-dados.js é global e montado pela 1ª linha que passar por campo():
+// ao ler outra base, zera antes e depois, para a visão geral (base atual) nunca herdar o mapa errado.
+const comMapaDaBase = fn => { C.resetCampos(); try { return fn(); } finally { C.resetCampos(); } };
+
 // ctx() => { perfil }
 export function criarCarteira(host, ctx) {
-  const st = { dados: [], base: null, bases: [], visao12: false, iniciou: false, req: 0, f: { revenda: '', uf: '', associada: '', tmVoz: [], tmBL: [], cnae: [] }, busca: '', resultados: [] };
+  const st = { dados: [], base: null, bases: [], visao12: false, iniciou: false, req: 0, f: { revenda: '', uf: '', associada: '', tmVoz: [], tmBL: [], cnae: [] }, busca: '', resultados: [],
+    comp: { ativo: false, sel: new Set(), req: 0, ult: null, col: null, asc: true } };
 
   host.innerHTML = `
     <section class="painel prod-ctl-painel"><div class="prod-ctl">
@@ -28,9 +54,10 @@ export function criarCarteira(host, ctx) {
       <label class="chip chip-sel"><span>Carteira associada</span><select id="c-assoc" aria-label="Carteira associada"></select></label>
       <div id="c-tmvoz"></div><div id="c-tmbl"></div><div id="c-cnae"></div>
       <label class="chip chip-chk" title="Piloto: considera apto a renovar a partir de 12 meses de contrato, para qualquer classificação"><input type="checkbox" id="c-12m"><span>Visão piloto (12 meses)</span></label>
+      <label class="chip chip-chk" title="Compara a base selecionada com uma ou mais bases anteriores e lista os clientes que saíram"><input type="checkbox" id="c-comp-ativo"><span>Comparativo (churn entre carteiras)</span></label>
       <button type="button" class="btn btn-fantasma" id="c-csv" title="Baixa em CSV todos os clientes que batem com os filtros e a busca">Extrair CSV</button>
     </div></section>
-    <div id="c-status"></div><div class="est-topo"><div class="est-stats" id="c-stats"></div></div>
+    <div id="c-status"></div><div id="c-comp"></div><div class="est-topo"><div class="est-stats" id="c-stats"></div></div>
     <div id="c-graficos"></div><div id="c-tabela"></div>`;
   const $ = s => host.querySelector(s);
   const msTmVoz = criarMultiSelect({ rotulo: 'TM Voz', onChange: v => { st.f.tmVoz = v; aoFiltrar(); } });
@@ -88,6 +115,7 @@ export function criarCarteira(host, ctx) {
       st.f = { revenda: '', uf: '', associada: '', tmVoz: [], tmBL: [], cnae: [] };
       $('#c-status').innerHTML = '';
       atualizarOpcoes(); desenhar();
+      if (st.comp.ativo) desenharComparativo();   // base atual mudou: chips (só anteriores) e resultado
     } catch (e) {
       if (eu !== st.req) return;
       $('#c-status').innerHTML = `<div class="alerta alerta-erro"><b>Erro ao carregar carteira</b> ${esc(e.message)}</div>`;
@@ -154,6 +182,117 @@ export function criarCarteira(host, ctx) {
         <td class="num">${C.linhasBL(r)}</td><td class="num">${C.tmBL(r)}</td><td>${sn(C.linhasBL(r) > 0 && C.aptoBase(C.tmBL(r), r['Classificação'], st.visao12))}</td><td>${esc(r['Classificação'] || '—')}</td></tr>`).join('')}</tbody></table></div></div></section>`;
   }
 
+  // ── Comparativo (churn entre carteiras) ──────────────────────────────────────
+  // Só Tag/UF/Carteira associada entram no recorte (como no Dash): TM e CNAE mudam de um mês para o
+  // outro e fariam cliente que continua na carteira parecer que "saiu".
+  const noRecorte = r => (!st.f.revenda || C.unidade(r) === st.f.revenda) && (!st.f.uf || C.ufDe(r) === st.f.uf) && (!st.f.associada || C.associada(r) === st.f.associada);
+  const rotulo = b => C.rotuloBase(b, st.bases);
+  const ordemBase = b => b.ano * 10000 + b.mes * 100 + b.versao;
+
+  // chips só com bases ANTERIORES à atual ("quem saiu" vai da mais antiga para a atual); v1 e v2 do
+  // mesmo mês podem ser marcadas juntas — a consolidação fica com o maior nº de linhas de cada CNPJ
+  function desenharComparativo() {
+    const box = $('#c-comp');
+    if (!st.comp.ativo) { box.innerHTML = ''; st.comp.ult = null; return; }
+    const atual = st.bases.find(b => b.titulo === st.base);
+    const outras = atual ? st.bases.filter(b => ehAnterior(b, atual)) : [];
+    const disponiveis = new Set(outras.map(b => b.titulo));
+    [...st.comp.sel].forEach(t => { if (!disponiveis.has(t)) st.comp.sel.delete(t); });
+    const chips = outras.length
+      ? outras.map(b => { const on = st.comp.sel.has(b.titulo); return `<button type="button" class="chip-mes${on ? ' ativo' : ''}" data-cbase="${esc(b.titulo)}" aria-pressed="${on}">${esc(rotulo(b))}</button>`; }).join('')
+        + '<button type="button" class="btn btn-fantasma" data-cbase-todas>Selecionar todas</button><button type="button" class="btn btn-fantasma" data-cbase-limpar>Limpar</button>'
+      : '<span class="prod-dica">Não há base anterior à selecionada para comparar.</span>';
+    box.innerHTML = `<section class="painel"><header class="painel-cab"><div class="painel-tit"><h2>Comparativo (churn entre carteiras)</h2>
+      <p>Clientes das bases marcadas que saíram, cancelaram ou reduziram linhas na base atual (${esc(atual ? rotulo(atual) : st.base || '')})</p></div></header>
+      <div class="painel-corpo"><div class="prod-meses-chips"><span class="prod-dica">Comparar base atual com</span>${chips}</div><div id="c-comp-res"></div></div></section>`;
+    calcularComparativo();
+  }
+
+  async function calcularComparativo() {
+    const res = $('#c-comp-res'); if (!res) return;
+    const eu = ++st.comp.req;
+    if (!st.comp.sel.size) { res.innerHTML = ''; st.comp.ult = null; return; }
+    res.innerHTML = '<div class="vazio"><span class="spinner"></span> Calculando comparativo…</div>';
+    const atuais = comMapaDaBase(() => {
+      const ativos = new Map(), todos = new Map();
+      for (const r of st.dados) {
+        if (!noRecorte(r)) continue;
+        const d = digitosCnpj(r); if (!d) continue;
+        if (!todos.has(d)) todos.set(d, r);
+        if (!ativos.has(d) && C.temAtividade(r)) ativos.set(d, { voz: C.linhas(r), bl: C.linhasBL(r) });
+      }
+      return { ativos, todos };
+    });
+    const marcadas = st.bases.filter(b => st.comp.sel.has(b.titulo)).sort((a, b) => ordemBase(a) - ordemBase(b));
+    // união das bases marcadas, sem repetir CNPJ: vale o MAIOR total de linhas (Voz+BL) visto entre elas
+    const consolidado = new Map(), erros = [];
+    for (const b of marcadas) {
+      let dadosBase;
+      try { dadosBase = await C.baixarBase(b.titulo); } catch (e) { erros.push(`${rotulo(b)}: ${e.message}`); continue; }
+      if (eu !== st.comp.req) return;
+      comMapaDaBase(() => {
+        const vistos = new Set();
+        for (const r of dadosBase) {
+          if (!noRecorte(r) || !C.temAtividade(r)) continue;
+          const d = digitosCnpj(r); if (!d || vistos.has(d)) continue;
+          vistos.add(d);
+          const voz = C.linhas(r), bl = C.linhasBL(r), ex = consolidado.get(d);
+          if (!ex || voz + bl > ex.vozAntes + ex.blAntes) consolidado.set(d, { linha: r, vozAntes: voz, blAntes: bl, baseLabel: rotulo(b), baseOrdem: ordemBase(b) });
+        }
+      });
+    }
+    if (eu !== st.comp.req) return;
+    // perdas: sumiu da planilha / continua sem linha ativa / continua ativo com menos linhas
+    const perdas = [];
+    consolidado.forEach((x, d) => {
+      const agora = atuais.ativos.get(d);
+      if (!agora) perdas.push({ ...x, tipo: atuais.todos.has(d) ? 'sem_linha_ativa' : 'saiu_da_carteira', vozAgora: 0, blAgora: 0 });
+      else if (agora.voz + agora.bl < x.vozAntes + x.blAntes) perdas.push({ ...x, tipo: 'reduziu_linhas', vozAgora: agora.voz, blAgora: agora.bl });
+    });
+    st.comp.ult = { perdas, total: consolidado.size, erros, titulo: `${marcadas.map(rotulo).join(' + ')} → base atual` };
+    st.comp.col = null; st.comp.asc = true;
+    desenharResultadoComparativo();
+  }
+
+  const ordenarPerdas = lista => {
+    const col = COLS_COMP.find(c => c.k === st.comp.col); if (!col) return lista;
+    return [...lista].sort((a, b) => { const va = col.v(a), vb = col.v(b); const cmp = col.num ? va - vb : String(va).localeCompare(String(vb), 'pt-BR'); return st.comp.asc ? cmp : -cmp; });
+  };
+
+  function desenharResultadoComparativo() {
+    const res = $('#c-comp-res'), u = st.comp.ult; if (!res || !u) return;
+    const avisos = u.erros.map(e => `<div class="alerta alerta-erro">${esc(e)}</div>`).join('');
+    const tit = `<p class="prod-dica"><b>${esc(u.titulo)}</b></p>`;
+    if (!u.total) { res.innerHTML = avisos + tit + '<div class="vazio">Nenhum cliente encontrado nas bases selecionadas.</div>'; return; }
+    if (!u.perdas.length) { res.innerHTML = avisos + tit + `<div class="vazio txt-pos">Nenhuma perda — os ${fmtInt(u.total)} clientes dessas bases continuam ativos e com o mesmo nível de linhas (ou mais) na base atual.</div>`; return; }
+    const de = t => u.perdas.filter(x => x.tipo === t);
+    const soma = l => ({ voz: l.reduce((s, x) => s + x.vozAntes - x.vozAgora, 0), bl: l.reduce((s, x) => s + x.blAntes - x.blAgora, 0) });
+    const saiu = de('saiu_da_carteira'), cancelou = de('sem_linha_ativa'), reduziu = de('reduziu_linhas'), tot = soma(u.perdas);
+    const stat = (cor, html) => `<span class="stat" style="color:${cor}">${html}</span>`;
+    const vb = s => `<b>${fmtInt(s.voz)}</b> voz / <b>${fmtInt(s.bl)}</b> BL`;
+    const th = c => `<th class="${c.num ? 'num' : ''}"><button type="button" class="th-ord${st.comp.col === c.k ? ' ativo' : ''}" data-cord="${c.k}">${esc(c.r)}<span class="seta">${st.comp.col === c.k ? (st.comp.asc ? '↑' : '↓') : '↕'}</span></button></th>`;
+    res.innerHTML = avisos + `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">${tit}${bloqueiaCsv() ? '' : '<button type="button" class="btn btn-fantasma" data-comp-csv>Baixar relatório (CSV)</button>'}</div>
+      <h5>CNPJs</h5><div class="est-stats">${stat('var(--erro-600)', `<b>${fmtInt(u.perdas.length)}</b> de ${fmtInt(u.total)} clientes tiveram perda (${pct(u.perdas.length, u.total)}%)`)}${stat(COR_TIPO.saiu_da_carteira, `<b>${fmtInt(saiu.length)}</b> saíram da carteira`)}${stat(COR_TIPO.sem_linha_ativa, `<b>${fmtInt(cancelou.length)}</b> cancelaram (sem linha ativa)`)}${stat(COR_TIPO.reduziu_linhas, `<b>${fmtInt(reduziu.length)}</b> cancelaram parcialmente`)}</div>
+      <h5>Linhas</h5><div class="est-stats">${stat('var(--erro-600)', `${vb(tot)} perdidas no total`)}${stat(COR_TIPO.saiu_da_carteira, `${vb(soma(saiu))} (saiu da carteira)`)}${stat(COR_TIPO.sem_linha_ativa, `${vb(soma(cancelou))} (cancelou)`)}${stat(COR_TIPO.reduziu_linhas, `${vb(soma(reduziu))} (cancelou parcialmente)`)}</div>
+      <div class="tab-wrap" style="max-height:420px;margin-top:8px"><table class="tab"><thead><tr>${COLS_COMP.map(th).join('')}</tr></thead>
+      <tbody>${ordenarPerdas(u.perdas).map(x => `<tr><td style="font-family:monospace;font-size:12px;white-space:nowrap">${esc(x.linha['CNPJ'] || '—')}</td><td>${esc(x.linha['Razão Social'] || '—')}</td><td>${esc(C.unidade(x.linha))}</td>
+        <td>${esc(x.linha['DSC_MUNICIPIO'] || '—')}/${esc(x.linha['UF'] || '—')}</td><td class="num">${x.vozAntes}</td><td class="num">${x.vozAgora}</td><td class="num">${x.blAntes}</td><td class="num">${x.blAgora}</td>
+        <td>${esc(x.linha['Classificação'] || '—')}</td><td style="white-space:nowrap;color:${COR_TIPO[x.tipo]}">${ROT_TIPO[x.tipo]}</td><td style="white-space:nowrap">${esc(x.baseLabel)}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function exportarComparativoCsv() {
+    if (bloqueiaCsv()) { alert('Seu acesso à Carteira não inclui extração em CSV.'); return; }
+    const u = st.comp.ult; if (!u || !u.perdas.length) return;
+    const cab = ['CNPJ', 'Razão Social', 'Unidade', 'Cidade', 'UF', 'Voz Antes', 'Voz Agora', 'BL Antes', 'BL Agora', 'Classificação', 'Situação', 'Pico de linhas em'];
+    const linhasCsv = ordenarPerdas(u.perdas).map(x => [x.linha['CNPJ'] || '', x.linha['Razão Social'] || '', C.unidade(x.linha), x.linha['DSC_MUNICIPIO'] || '', x.linha['UF'] || '',
+      x.vozAntes, x.vozAgora, x.blAntes, x.blAgora, x.linha['Classificação'] || '', ROT_TIPO[x.tipo], x.baseLabel]);
+    const e = v => '"' + String(v).replace(/"/g, '""') + '"';
+    const csv = '﻿' + [cab, ...linhasCsv].map(l => l.map(e).join(',')).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    a.download = `comparativo_carteira_${(st.base || 'base').replace(/[^\w-]+/g, '_')}.csv`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(a.href);
+  }
+
   function detalhe(i) {
     const r = st.resultados[i]; if (!r) return;
     const DEST = ['Telefone de Contato', 'Nome do ADM'], ruim = v => !v || v === '#N/A' || v === '#N/D' || v === '#NOME?';
@@ -182,13 +321,25 @@ export function criarCarteira(host, ctx) {
   }
 
   $('#c-base').addEventListener('change', e => { if (e.target.value && e.target.value !== st.base) carregar(e.target.value); });
-  $('#c-revenda').addEventListener('change', e => { st.f.revenda = e.target.value; aoFiltrar(); });
-  $('#c-uf').addEventListener('change', e => { st.f.uf = e.target.value; aoFiltrar(); });
-  $('#c-assoc').addEventListener('change', e => { st.f.associada = e.target.value; aoFiltrar(); });
+  // Tag/UF/Carteira associada também recortam o comparativo
+  const aoRecortar = () => { aoFiltrar(); if (st.comp.ativo) calcularComparativo(); };
+  $('#c-revenda').addEventListener('change', e => { st.f.revenda = e.target.value; aoRecortar(); });
+  $('#c-uf').addEventListener('change', e => { st.f.uf = e.target.value; aoRecortar(); });
+  $('#c-assoc').addEventListener('change', e => { st.f.associada = e.target.value; aoRecortar(); });
+  $('#c-comp-ativo').addEventListener('change', e => { st.comp.ativo = e.target.checked; if (!st.comp.ativo) { st.comp.sel.clear(); st.comp.req++; } desenharComparativo(); });
   $('#c-12m').addEventListener('change', e => { st.visao12 = e.target.checked; desenhar(); });
   let t; $('#c-busca').addEventListener('input', () => { clearTimeout(t); t = setTimeout(desenharBusca, 250); });
   $('#c-csv').addEventListener('click', exportarCsv);
-  host.addEventListener('click', e => { const d = e.target.closest('[data-det]'); if (d) detalhe(Number(d.dataset.det)); });
+  host.addEventListener('click', e => {
+    const d = e.target.closest('[data-det]'); if (d) return detalhe(Number(d.dataset.det));
+    const b = e.target.closest('[data-cbase]');
+    if (b) { const t = b.dataset.cbase, on = !st.comp.sel.has(t); on ? st.comp.sel.add(t) : st.comp.sel.delete(t); b.classList.toggle('ativo', on); b.setAttribute('aria-pressed', on); return calcularComparativo(); }
+    if (e.target.closest('[data-cbase-todas]')) { host.querySelectorAll('[data-cbase]').forEach(x => { st.comp.sel.add(x.dataset.cbase); x.classList.add('ativo'); x.setAttribute('aria-pressed', true); }); return calcularComparativo(); }
+    if (e.target.closest('[data-cbase-limpar]')) { st.comp.sel.clear(); host.querySelectorAll('[data-cbase]').forEach(x => { x.classList.remove('ativo'); x.setAttribute('aria-pressed', false); }); return calcularComparativo(); }
+    const o = e.target.closest('[data-cord]');
+    if (o) { const k = o.dataset.cord, col = COLS_COMP.find(c => c.k === k); if (st.comp.col === k) st.comp.asc = !st.comp.asc; else { st.comp.col = k; st.comp.asc = !col.num; } return desenharResultadoComparativo(); }
+    if (e.target.closest('[data-comp-csv]')) exportarComparativoCsv();
+  });
 
   return { mostrar() { if (!st.iniciou) { st.iniciou = true; carregar(); } } };
 }
