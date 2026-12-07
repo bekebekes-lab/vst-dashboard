@@ -24,6 +24,7 @@ import { criarChurn } from './churn.js';
 import { criarDiscadora } from './discadora.js';
 import { criarSimulador2 } from './simulador2.js';
 import { criarAace } from './aace.js';
+import { criarMetas } from './metas.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 
@@ -40,6 +41,7 @@ const VISOES_TODAS = [
   { id: 'acessos', rotulo: 'Acessos', dica: 'Criar, bloquear e redefinir acessos de consultores; status online/offline (admin)', semFiltros: true },
   { id: 'simulador2', rotulo: 'Simulador 2.0', dica: 'Remuneração do parceiro pela política Claro: recebimento de carteira por unidade, bônus produtividade e bônus categoria (aba principal do Simulador 2.0)', semFiltros: true },
   { id: 'aace', rotulo: 'Simulador de AACE', dica: 'Comparativo AACE hoje × com a VST pela política Claro, com importador de extrato e simulações salvas', semFiltros: true },
+  { id: 'metas', rotulo: 'Metas', dica: 'Painel dia a dia rumo às faixas do fator adicional (100/120/140%) e da meta de HC (60/80/100%), com as metas do Simulador 2.0 (admin master)', semFiltros: true },
   { id: 'producao', rotulo: 'Produção', dica: 'Produção por unidade, gestor ou equipe × status, com UF BL, TRI, MOM e comparar meses (como a aba Produção)' },
 ];
 // Visões que a PESSOA pode ver (perfil + acessos extras, como no Dash atual: permissoes.js). Definidas no início, depois do login.
@@ -143,6 +145,7 @@ function montarCasca() {
         <div id="visao-discadora" hidden></div>
         <div id="visao-simulador2" hidden></div>
         <div id="visao-aace" hidden></div>
+        <div id="visao-metas" hidden></div>
         <footer class="rodape" id="rodape"></footer>
       </main>
     </div>`;
@@ -323,7 +326,7 @@ async function carregarMesesAnteriores(req) {
 }
 
 // ── cálculo + desenho ───────────────────────────────────────────────────────
-let AGG = null, KPI = null, ANT = null, ESTEIRA = null, PRODUCAO = null, PAINEL = null, FINANCEIRO = null, ACESSOS = null, QUALIDADE = null, CARTEIRA = null, CHURN = null, DISCADORA = null, SIM2 = null, AACE = null;
+let AGG = null, KPI = null, ANT = null, ESTEIRA = null, PRODUCAO = null, PAINEL = null, FINANCEIRO = null, ACESSOS = null, QUALIDADE = null, CARTEIRA = null, CHURN = null, DISCADORA = null, SIM2 = null, AACE = null, METAS = null;
 
 function aoMudarFiltro() { atualizarOpcoesFiltro(); recalcular(); }
 
@@ -339,6 +342,7 @@ function recalcular() {
   desenharVisaoPainel();
   desenharVisaoFin();
   desenharVisaoSim2();
+  if (METAS && S.visao === 'metas') METAS.mostrar();   // base do período, sem os filtros da barra
   desenharRodape();
 }
 
@@ -403,6 +407,7 @@ function mudarVisao(id, atualizarHash = true) {
   $('#visao-discadora').hidden = id !== 'discadora';
   $('#visao-simulador2').hidden = id !== 'simulador2';
   $('#visao-aace').hidden = id !== 'aace';
+  $('#visao-metas').hidden = id !== 'metas';
   document.body.dataset.tela = id;
   $('#titulo-visao').textContent = VISOES.find(v => v.id === id).rotulo;
   document.title = `${VISOES.find(v => v.id === id).rotulo} · ${NOME_SISTEMA}`;
@@ -418,6 +423,7 @@ function mudarVisao(id, atualizarHash = true) {
   if (id === 'discadora' && DISCADORA) DISCADORA.mostrar();
   if (id === 'simulador2') desenharVisaoSim2();
   if (id === 'aace' && AACE) AACE.mostrar();
+  if (id === 'metas' && METAS) METAS.mostrar();
   desenharBusca();
 }
 
@@ -555,6 +561,10 @@ async function iniciar() {
   }));
   AACE = criarAace($('#visao-aace'), () => ({
     periodoS2, usuario: () => ({ id: S.acesso.user.id, nome: S.acesso.perfil.nome, email: S.acesso.perfil.email }),
+  }));
+  METAS = criarMetas($('#visao-metas'), () => ({
+    perfil: S.acesso.perfil.perfil, periodoS2, rows: () => S.rows, monitorDup: () => S.monitorDup,
+    carregarConfig: async periodo => { const r = await supa.from('config_simulador2').select('chave,valor').eq('periodo', periodo); if (r.error) throw new Error(r.error.message); return r.data || []; },
   }));
   // selo no menu: alertas de Churn pendentes com resposta obrigatória (10+ linhas)
   const selo = n => { const el = document.querySelector('.lat-item[data-visao-id=churn]'); if (!el) return; let b = el.querySelector('.lat-badge'); if (!b) { b = document.createElement('em'); b.className = 'lat-badge'; el.append(b); } b.textContent = n; b.hidden = !n; };

@@ -1904,6 +1904,7 @@
   <button class="tab-btn" id="tab-btn-discadora" onclick="switchTab('discadora', this)">Discadora</button>
   <button class="tab-btn active" id="tab-btn-simulador2" onclick="switchTab('simulador2', this)">Simulador 2.0</button>
   <button class="tab-btn" id="tab-btn-aace" onclick="switchTab('aace', this)">Simulador de AACE</button>
+  <button class="tab-btn" id="tab-btn-metas" onclick="switchTab('metas', this)" style="display:none">Metas</button>
   <button class="tab-btn" id="tab-btn-pedidos" onclick="switchTab('pedidos', this)" style="display:none">Pedidos (teste)</button>
   <button class="tab-btn" id="tab-btn-churn" onclick="switchTab('churn', this)">Churn</button>
   <button class="tab-btn" id="tab-btn-carteira" onclick="switchTab('carteira', this)">Carteira</button>
@@ -2813,6 +2814,45 @@
       <div id="disc-voip-resultado"></div>
       <div id="disc-voip-custo-usuarios"></div>
     </div>
+  </div>
+
+  <!-- TAB METAS — só admin master (perfil 'admin'): evolução dia a dia rumo às faixas do fator adicional
+       (meta trimestral, item 2.3) e do Bônus Produtividade (meta de HC, item 2.7). Metas lidas do Simulador 2.0. -->
+  <div class="tab-panel" id="tab-metas">
+    <style>
+      #tab-metas .mt-topo { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:4px 0 14px; font-size:12px; color:var(--text-2); }
+      #tab-metas .mt-topo b { color:var(--text); }
+      #tab-metas .mt-aviso { background:#FEF3C7; color:#92400E; border:1px solid #FCD34D; border-radius:8px; padding:8px 12px; font-size:12px; margin-bottom:12px; }
+      #tab-metas .mt-erro { background:#FEE2E2; color:#991B1B; border:1px solid #FCA5A5; border-radius:8px; padding:8px 12px; font-size:12px; margin-bottom:12px; }
+      #tab-metas .mt-secao { margin-bottom:22px; }
+      #tab-metas .mt-secao-tit { font-size:14px; font-weight:700; margin:0 0 4px; display:flex; align-items:center; gap:8px; }
+      #tab-metas .mt-num { background:var(--brand); color:#fff; border-radius:6px; font-size:11px; padding:2px 7px; }
+      #tab-metas .mt-secao-desc { font-size:12px; color:var(--text-3); margin:0 0 10px; }
+      #tab-metas .mt-grade { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap:14px; }
+      #tab-metas .mt-kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:14px; }
+      #tab-metas .mt-kpi { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:10px 14px; }
+      #tab-metas .mt-kpi-l { font-size:11px; color:var(--text-3); }
+      #tab-metas .mt-kpi-v { font-size:18px; font-weight:700; margin-top:2px; }
+      #tab-metas .mt-card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px 16px; min-width:0; }
+      #tab-metas .mt-card-cab { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; }
+      #tab-metas .mt-card-tit { font-size:12px; font-weight:600; color:var(--text-2); }
+      #tab-metas .mt-card-num { font-size:22px; font-weight:700; margin:2px 0; }
+      #tab-metas .mt-card-num small { font-size:13px; color:var(--text-3); font-weight:500; }
+      #tab-metas .mt-badge { font-size:11px; font-weight:700; border-radius:999px; padding:3px 10px; white-space:nowrap; }
+      #tab-metas .mt-barra { position:relative; height:12px; background:var(--surface-2, #f1f5f9); border-radius:999px; margin:22px 0 8px; }
+      #tab-metas .mt-barra-fill { position:absolute; inset:0 auto 0 0; background:var(--brand); border-radius:999px; }
+      #tab-metas .mt-marco { position:absolute; top:-18px; bottom:-3px; width:0; border-left:2px dashed; }
+      #tab-metas .mt-marco span { position:absolute; top:-1px; left:3px; font-size:10px; font-weight:700; white-space:nowrap; }
+      #tab-metas .mt-proj { font-size:12px; color:var(--text-2); margin:4px 0 8px; }
+      #tab-metas table.mt-tab { width:100%; border-collapse:collapse; font-size:12px; margin:6px 0 10px; }
+      #tab-metas .mt-tab th { text-align:left; font-weight:600; color:var(--text-3); font-size:11px; padding:5px 6px; border-bottom:1px solid var(--border); }
+      #tab-metas .mt-tab td { padding:6px; border-bottom:1px solid var(--border); }
+      #tab-metas .mt-tab .n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+      #tab-metas .mt-ok { color:var(--green); font-weight:700; }
+      #tab-metas .mt-graf svg { width:100%; height:auto; display:block; }
+      #tab-metas .mt-nota { font-size:11px; color:var(--text-3); margin-top:4px; }
+    </style>
+    <div id="mt-conteudo"><div class="loading-state"><div class="loading-spinner"></div><p>Carregando metas...</p></div></div>
   </div>
 
   <!-- TAB SIMULADOR DE AACE — comparativo "AACE isolado" (A) × "AACE dentro dos KPIs da VST" (B), pela política de remuneração da Claro -->
@@ -3945,6 +3985,8 @@ async function loadData() {
     // Produtividade) sempre que os dados do BaseCRM forem (re)carregados — mesmo que a
     // aba ainda não tenha sido aberta nesta sessão.
     if (typeof s2PuxarDadosSheet === 'function') s2PuxarDadosSheet();
+    // Metas: redesenha se a aba estiver aberta (o realizado e a competência podem ter mudado)
+    if (document.getElementById('tab-metas')?.classList.contains('active')) initMetas();
     // Reaplica permissões sempre que os dados carregarem
     if (USUARIO_ATUAL) {
       setTimeout(() => aplicarPermissoes(), 500);
@@ -8276,6 +8318,7 @@ function switchTab(name, el) {
   if (name === 'discadora') initDiscadora();
   if (name === 'simulador2') initSimulador2();
   if (name === 'aace') initAace();
+  if (name === 'metas') initMetas();
   if (name === 'pedidos') initPedidos();
   if (name === 'churn') initChurn();
   if (name === 'carteira') initCarteira();
@@ -8312,7 +8355,7 @@ let USUARIO_ATUAL = null;
 // aplicarPermissoes() quanto pelo preenchimento da preferência "aba padrão
 // ao abrir" no drawer de conta e pelo redirecionamento pós-login.
 const ABAS_PERMITIDAS_POR_PERFIL = {
-  'admin':          ['gerencial', 'producao', 'discadora', 'simulador2', 'aace', 'churn', 'carteira', 'qualidade', 'acessos', 'conectividade'],
+  'admin':          ['gerencial', 'producao', 'discadora', 'simulador2', 'aace', 'metas', 'churn', 'carteira', 'qualidade', 'acessos', 'conectividade'],
   'admin_gestao':   ['gerencial', 'producao', 'discadora', 'churn', 'acessos', 'conectividade'], // Gerencial/Produção/Painel/Acessos só da gestão dela; Discadora (sem CSV e sem Centro de Custos) e Churn sem trava por gestão; sem Simulador 2.0, Carteira, Qualidade e Gerencial Financeiro
   'admin_beta':     ['gerencial', 'producao', 'carteira', 'acessos', 'conectividade'],
   'gestor_macro':   ['gerencial', 'discadora', 'acessos', 'conectividade'],
@@ -8339,7 +8382,10 @@ function getAbasPermitidas(usuario) {
   const comGerfin = gfPodeVer(usuario) ? [...new Set([...todas, 'gerfin'])] : todas.filter(a => a !== 'gerfin');
   const comPainel = ehAdminLike(usuario?.perfil) || extras.includes('painel') ? [...new Set([...comGerfin, 'painel'])] : comGerfin.filter(a => a !== 'painel');
   // Pedidos (fase de teste): lista fechada de e-mails (PEDIDOS_EMAILS_PERMITIDOS); o banco também exige estar em public.pedidos_acesso
-  return pedidosPodeVer(usuario) ? [...new Set([...comPainel, 'pedidos'])] : comPainel.filter(a => a !== 'pedidos');
+  const comPedidos = pedidosPodeVer(usuario) ? [...new Set([...comPainel, 'pedidos'])] : comPainel.filter(a => a !== 'pedidos');
+  // Metas: só admin master (perfil 'admin') — nunca por acesso_extra_abas nem para admin_gestao/admin_beta.
+  // O banco também trava: config_simulador2 (de onde vêm as metas) só é lida pelo perfil 'admin' (RLS).
+  return mtPodeVer(usuario) ? comPedidos : comPedidos.filter(a => a !== 'metas');
 }
 const TAB_LABELS = {
   gerencial: '📊 Gerencial',
@@ -8349,6 +8395,7 @@ const TAB_LABELS = {
   discadora: '📞 Discadora',
   simulador2: '🧮 Simulador 2.0',
   aace: '🧩 Simulador de AACE',
+  metas: '🎯 Metas',
   pedidos: '📥 Pedidos (teste)',
   churn: '📉 Churn',
   carteira: '💼 Carteira',
@@ -9882,6 +9929,207 @@ async function aaceSimExcluir(id) {
   } catch (e) {
     aaceSimMsg(aaceSimErro(e), true);
   }
+}
+
+// ─── ABA METAS (só admin master) ─────────────────────────────────────────────
+// Painel evolutivo dia a dia rumo às faixas de duas metas da política Claro, com as metas lidas do
+// Simulador 2.0 (config_simulador2, por competência) e o realizado do BaseCRM no escopo do Simulador:
+//  01 Fator adicional (item 2.3): meta trimestral de Móvel Voz e Fixa Básica BL; Faixa 1/2/3 = 100/120/140%.
+//  02 Meta de HC / Bônus Produtividade (item 2.7): meta ponderada pela rampa dos HCs; Faixa 1/2/3 =
+//     60/80/100% (trava: ≥4 HCs e ≥60% em Voz e em BL; Solução Digital <100% retroage 1 faixa).
+// O dia de cada venda é a DATA REF (mesma data de corte da Produção). Dias úteis = seg a sex, sem feriados.
+const MT_FAIXAS_FATOR = [{ l: 'Faixa 1', p: 100, cor: '#D97706' }, { l: 'Faixa 2', p: 120, cor: '#2563EB' }, { l: 'Faixa 3', p: 140, cor: '#16A34A' }];
+const MT_FAIXAS_HC = [{ l: 'Faixa 1', p: 60, cor: '#D97706' }, { l: 'Faixa 2', p: 80, cor: '#2563EB' }, { l: 'Faixa 3', p: 100, cor: '#16A34A' }];
+const MT_ROT_VISAO = { ativo: 'Somente ativo', ativacao: '+ Ativação', aprovados: '+ Aprovados', geral: 'Geral' };
+let MT_CFG = null, mtReq = 0;
+
+function mtPodeVer(u) { return u?.perfil === 'admin'; }
+
+async function initMetas() {
+  const box = document.getElementById('mt-conteudo');
+  if (!box) return;
+  if (!mtPodeVer(USUARIO_ATUAL)) { box.innerHTML = '<div class="mt-erro">Acesso restrito aos administradores master.</div>'; return; }
+  const periodo = s2PeriodoDoSeletorAtivo();
+  const eu = ++mtReq;
+  let data = [], erro = null;
+  try {
+    const r = await supa.from('config_simulador2').select('chave,valor').eq('periodo', periodo);
+    if (r.error) erro = r.error.message;
+    data = r.data || [];
+  } catch (e) { erro = e.message; }
+  if (eu !== mtReq) return;
+  const v = k => data.find(d => d.chave === k)?.valor;
+  const num = (k, def) => { const x = v(k); return x == null || x === '' ? def : (parseFloat(x) || 0); };
+  MT_CFG = {
+    ...gfMontarCfg(periodo, data), erro,
+    metaHc: { voz: num('meta-voz', S2_DEFAULTS['meta-voz']), bl: num('meta-bl', S2_DEFAULTS['meta-bl']), sd: num('meta-sd', S2_DEFAULTS['meta-sd']) },
+    rampa: RAMPA_PRODUTIVIDADE.map((r, i) => num('rampa-disp-' + i, 0)),
+  };
+  renderMetas();
+}
+
+// Realizado por dia da competência (Voz = VOZ Novo + Portabilidade; BL = VIRTUA; SD = receita de Serv. Digitais).
+// Linha sem DATA REF ou com data fora do mês entra no ponto de partida do gráfico, para o total bater com o Simulador.
+function mtSerieDiaria(ano, mes) {
+  const dias = new Date(ano, mes, 0).getDate();
+  const filas = FILAS_POR_VISAO[s2Visao] || FILAS_POR_VISAO.ativo;
+  const nova = () => ({ inicio: 0, dia: new Array(dias).fill(0), foraDoMes: 0 });
+  const s = { voz: nova(), bl: nova(), sd: nova() };
+  (ALL_DATA || []).forEach(r => {
+    if (!filas.includes(r['FILA'] || '')) return;
+    const g = r['GRUPO'] || '';
+    const d = parseDataRefBR(r['DATA REF']);
+    const noMes = d && d.getFullYear() === ano && d.getMonth() + 1 === mes;
+    const somar = (alvo, val) => { if (noMes) alvo.dia[d.getDate() - 1] += val; else { alvo.inicio += val; alvo.foraDoMes++; } };
+    // como em s2PuxarDadosSheet: a receita de SD é somada à parte, e a mesma linha ainda conta em Voz/BL pelo GRUPO
+    if (getGrupoKey(g, r['PRODUTO'] || '') === 'SERV. DIGITAIS') somar(s.sd, Math.round((parseFloat((r['VALOR UNIT'] || '0').toString().replace(',', '.')) || 0) * 100) / 100);
+    if (g === 'VOZ - Novo' || g === 'VOZ - Portabilidade') somar(s.voz, parseInt(r['QUANTIDADE']) || 1);
+    else if (g === 'NET PJ - VIRTUA') somar(s.bl, parseInt(r['QUANTIDADE']) || 1);
+  });
+  Object.values(s).forEach(x => { let a = x.inicio; x.acum = x.dia.map(q => (a += q)); x.total = a; });
+  return { dias, ...s };
+}
+
+// Dias úteis (seg–sex) do mês, decorridos (antes de hoje) e restantes (de hoje até o fim do mês).
+function mtCalendario(ano, mes, dias) {
+  const hoje = new Date(), ehMesAtual = hoje.getFullYear() === ano && hoje.getMonth() + 1 === mes;
+  const futuro = new Date(ano, mes - 1, 1) > hoje;
+  const diaHoje = ehMesAtual ? hoje.getDate() : (futuro ? 0 : dias + 1);
+  let total = 0, decorridos = 0, restantes = 0;
+  for (let d = 1; d <= dias; d++) {
+    const dow = new Date(ano, mes - 1, d).getDay();
+    if (dow === 0 || dow === 6) continue;
+    total++;
+    if (d < diaHoje) decorridos++; else restantes++;
+  }
+  return { total, decorridos, restantes, ultimoDia: ehMesAtual ? hoje.getDate() : (futuro ? 0 : dias), ehMesAtual };
+}
+
+function mtFmt(v, dinheiro) { return dinheiro ? s2fmt(v) : Math.round(v).toLocaleString('pt-BR'); }
+function mtPct(v) { return v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%'; }
+
+function mtBarra(pct, faixas, escalaMax) {
+  const pos = p => Math.min(p / escalaMax * 100, 100);
+  return `<div class="mt-barra"><div class="mt-barra-fill" style="width:${pos(pct)}%"></div>
+    ${faixas.map(f => `<div class="mt-marco" style="left:${pos(f.p)}%;border-color:${f.cor}"><span style="color:${f.cor}">${f.p}%</span></div>`).join('')}</div>`;
+}
+
+// Gráfico do realizado acumulado dia a dia × linhas das faixas, com a projeção no ritmo dos dias úteis.
+function mtGrafico(serie, dias, cal, linhas, projecao, dinheiro) {
+  const W = 600, H = 210, pl = 48, pr = 70, pt = 12, pb = 24, iw = W - pl - pr, ih = H - pt - pb;
+  const ate = cal.ultimoDia;
+  const maxY = Math.max(1, ...linhas.map(l => l.v), ate ? serie.acum[ate - 1] : 0, projecao || 0) * 1.08;
+  const x = d => pl + (d - 1) / Math.max(dias - 1, 1) * iw, y = v => pt + ih - v / maxY * ih;
+  const pontos = serie.acum.slice(0, ate).map((v, i) => `${x(i + 1).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const ticksY = [0, 0.25, 0.5, 0.75, 1].map(f => maxY / 1.08 * f);
+  const ticksX = [1, 5, 10, 15, 20, 25, dias].filter((d, i, a) => d <= dias && a.indexOf(d) === i);
+  const fmtEixo = v => dinheiro ? 'R$ ' + (v >= 1000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : Math.round(v)) : Math.round(v).toLocaleString('pt-BR');
+  return `<div class="mt-graf"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Realizado acumulado por dia">
+    ${ticksY.map(v => `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)" stroke-width="1"/><text x="${pl - 6}" y="${y(v) + 3}" font-size="10" text-anchor="end" fill="var(--text-3)">${fmtEixo(v)}</text>`).join('')}
+    ${ticksX.map(d => `<text x="${x(d)}" y="${H - 6}" font-size="10" text-anchor="middle" fill="var(--text-3)">${d}</text>`).join('')}
+    ${linhas.map(l => `<line x1="${pl}" x2="${W - pr}" y1="${y(l.v)}" y2="${y(l.v)}" stroke="${l.cor}" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${W - pr + 4}" y="${y(l.v) + 3}" font-size="10" font-weight="700" fill="${l.cor}">${l.l}</text>`).join('')}
+    ${ate && projecao != null && ate < dias ? `<line x1="${x(ate)}" y1="${y(serie.acum[ate - 1])}" x2="${x(dias)}" y2="${y(projecao)}" stroke="var(--brand)" stroke-width="1.5" stroke-dasharray="2 4" opacity=".7"/>` : ''}
+    ${pontos ? `<polyline points="${pontos}" fill="none" stroke="var(--brand)" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${x(ate)}" cy="${y(serie.acum[ate - 1])}" r="3.5" fill="var(--brand)"/>` : ''}
+  </svg></div>`;
+}
+
+// Um cartão: realizado × meta, barra com os marcos, tabela "quanto falta por faixa" e o gráfico.
+function mtCartao({ titulo, serie, meta, faixas, escalaMax, cal, dias, dinheiro, extraFaixa, nota }) {
+  const real = serie.total, pct = meta > 0 ? real / meta * 100 : 0;
+  const proj = cal.decorridos > 0 ? real / cal.decorridos * cal.total : null;
+  const idx = faixas.reduce((acc, f, i) => (pct >= f.p ? i : acc), -1);
+  const faixaAt = idx >= 0 ? faixas[idx] : null;
+  const pctProj = proj != null && meta > 0 ? proj / meta * 100 : null;
+  const idxProj = pctProj == null ? -1 : faixas.reduce((acc, f, i) => (pctProj >= f.p ? i : acc), -1);
+  const linhasTab = faixas.map((f, i) => {
+    const alvo = dinheiro ? meta * f.p / 100 : Math.ceil(meta * f.p / 100);
+    const falta = Math.max(0, alvo - real);
+    const porDia = falta > 0 && cal.restantes > 0 ? (dinheiro ? falta / cal.restantes : Math.ceil(falta / cal.restantes)) : null;
+    return `<tr><td><b style="color:${f.cor}">${f.l}</b> · ${f.p}%</td><td class="n">${mtFmt(alvo, dinheiro)}</td>
+      <td class="n">${falta > 0 ? mtFmt(falta, dinheiro) : '<span class="mt-ok">atingida ✓</span>'}</td>
+      <td class="n">${falta <= 0 ? '—' : porDia != null ? mtFmt(porDia, dinheiro) + '/dia' : '<span style="color:var(--red-sem)">mês encerrado</span>'}</td>
+      ${extraFaixa ? `<td class="n">${extraFaixa(i)}</td>` : ''}</tr>`;
+  }).join('');
+  const semMeta = !(meta > 0);
+  return `<div class="mt-card">
+    <div class="mt-card-cab"><div><div class="mt-card-tit">${titulo}</div>
+      <div class="mt-card-num">${mtFmt(real, dinheiro)} <small>/ ${semMeta ? 'sem meta' : mtFmt(meta, dinheiro)}</small></div></div>
+      <span class="mt-badge" style="background:${faixaAt ? faixaAt.cor : '#94A3B8'}1f;color:${faixaAt ? faixaAt.cor : 'var(--text-3)'}">${semMeta ? 'meta não informada' : `${mtPct(pct)} · ${faixaAt ? faixaAt.l : 'abaixo da Faixa 1'}`}</span></div>
+    ${semMeta ? '<div class="mt-nota">Informe a meta no Simulador 2.0 desta competência para ver as faixas.</div>' : `
+    ${mtBarra(pct, faixas, escalaMax)}
+    <div class="mt-proj">${proj == null ? 'Sem dia útil decorrido ainda para projetar.' : `No ritmo atual (${cal.decorridos} de ${cal.total} dias úteis): <b>${mtFmt(proj, dinheiro)}</b> no fim do mês · <b>${mtPct(pctProj)}</b> · ${idxProj >= 0 ? `<b style="color:${faixas[idxProj].cor}">${faixas[idxProj].l}</b>` : 'abaixo da Faixa 1'}`}</div>
+    <table class="mt-tab"><thead><tr><th>Faixa</th><th class="n">Precisa</th><th class="n">Falta</th><th class="n">Por dia útil</th>${extraFaixa ? '<th class="n">Ganho</th>' : ''}</tr></thead><tbody>${linhasTab}</tbody></table>
+    ${mtGrafico(serie, dias, cal, faixas.map(f => ({ v: dinheiro ? meta * f.p / 100 : Math.ceil(meta * f.p / 100), l: `${f.l} · ${f.p}%`, cor: f.cor })), proj, dinheiro)}`}
+    ${nota ? `<div class="mt-nota">${nota}</div>` : ''}
+  </div>`;
+}
+
+function renderMetas() {
+  const box = document.getElementById('mt-conteudo');
+  if (!box || !MT_CFG) return;
+  const cfg = MT_CFG;
+  const [ano, mes] = cfg.periodo.split('-').map(Number);
+  if (!ALL_DATA || !ALL_DATA.length) { box.innerHTML = '<div class="loading-state"><div class="loading-spinner"></div><p>Aguardando os dados da BaseCRM...</p></div>'; return; }
+  const serie = mtSerieDiaria(ano, mes), cal = mtCalendario(ano, mes, serie.dias);
+  const cluster = FATORES_FIXOS_TABELA1[cfg.cluster] ? cfg.cluster : 'P';
+  const br = n => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fora = serie.voz.foraDoMes + serie.bl.foraDoMes + serie.sd.foraDoMes;
+
+  // 02 — meta de HC ponderada pela rampa (mesma conta do Simulador 2.0: arredonda a meta de cada pessoa, depois soma)
+  const hcs = cfg.rampa.reduce((a, b) => a + b, 0);
+  const pond = unid => RAMPA_PRODUTIVIDADE.reduce((t, r, i) => t + cfg.rampa[i] * Math.ceil(r.pct * unid), 0);
+  const mVoz = pond(cfg.metaHc.voz), mBl = pond(cfg.metaHc.bl), mSd = pond(cfg.metaHc.sd);
+  const pVoz = mVoz > 0 ? serie.voz.total / mVoz * 100 : 0, pBl = mBl > 0 ? serie.bl.total / mBl * 100 : 0, pSd = mSd > 0 ? serie.sd.total / mSd * 100 : 0;
+  const trava = hcs >= 4 && pVoz >= 60 && pBl >= 60;
+  const faixaBase = trava ? (FAIXAS_BONUS_PRODUTIVIDADE.find(f => Math.min(pVoz, pBl) >= f.min && Math.min(pVoz, pBl) <= f.max) || FAIXAS_BONUS_PRODUTIVIDADE[0]) : FAIXAS_BONUS_PRODUTIVIDADE[0];
+  let idxFinal = FAIXAS_BONUS_PRODUTIVIDADE.indexOf(faixaBase);
+  if (trava && pSd < 100 && idxFinal > 0) idxFinal--;
+  const faixaFinal = FAIXAS_BONUS_PRODUTIVIDADE[idxFinal];
+  const bonus = trava ? faixaFinal.valor * hcs : 0;
+  const bonusDaFaixa = i => s2fmt(FAIXAS_BONUS_PRODUTIVIDADE[i + 1].valor * hcs);
+
+  const avisos = [
+    cfg.erro ? `<div class="mt-erro">Não foi possível ler as metas do Simulador 2.0: ${escapeHtml(cfg.erro)}</div>` : '',
+    !cfg.erro && !cfg.salva ? `<div class="mt-aviso">A competência ${cfg.periodo} não tem configuração salva no Simulador 2.0 — usando os valores padrão (cluster ${cluster}, metas trimestrais ${cfg.metaMovelVoz || 0}/${cfg.metaFixaBl || 0}, HCs zerados). Salve a competência no Simulador 2.0 para valer aqui.</div>` : '',
+  ].join('');
+
+  box.innerHTML = `${avisos}
+    <div class="mt-topo">
+      <span>Competência <b>${String(mes).padStart(2, '0')}/${ano}</b> (Período do topo)</span>
+      <span>Escopo <b>${MT_ROT_VISAO[s2Visao] || s2Visao}</b> (o mesmo do Simulador 2.0)</span>
+      <span>Cluster <b>${cluster}</b></span>
+      <span>Dias úteis <b>${cal.decorridos}</b> de ${cal.total} decorridos · <b>${cal.restantes}</b> restantes</span>
+    </div>
+
+    <div class="mt-secao">
+      <div class="mt-secao-tit"><span class="mt-num">01</span> Fator adicional — meta trimestral</div>
+      <p class="mt-secao-desc">Item 2.3: a partir de 100% da meta trimestral o fator de comissão ganha um adicional por faixa (Faixa 1 = 100%, Faixa 2 = 120%, Faixa 3 = 140%), conforme o cluster.</p>
+      <div class="mt-grade">
+        ${mtCartao({ titulo: 'Móvel Voz (VOZ Novo + Portabilidade)', serie: serie.voz, meta: cfg.metaMovelVoz, faixas: MT_FAIXAS_FATOR, escalaMax: 150, cal, dias: serie.dias,
+          extraFaixa: i => `Novo +${br(FATORES_ADICIONAIS_TABELA1.vozNovo[i][cluster])} · Port. +${br(FATORES_ADICIONAIS_TABELA1.vozPort[i][cluster])}` })}
+        ${mtCartao({ titulo: 'Fixa Básica Banda Larga (VIRTUA)', serie: serie.bl, meta: cfg.metaFixaBl, faixas: MT_FAIXAS_FATOR, escalaMax: 150, cal, dias: serie.dias,
+          extraFaixa: i => `+${br(FATORES_ADICIONAIS_TABELA1.virtua[i][cluster])}` })}
+      </div>
+    </div>
+
+    <div class="mt-secao">
+      <div class="mt-secao-tit"><span class="mt-num">02</span> Meta de HC — Bônus Produtividade</div>
+      <p class="mt-secao-desc">Item 2.7: meta = soma da meta de cada HC pelo estágio da rampa (Simulador 2.0, seção 04). Faixa 1 = 60% (R$ 1.200), Faixa 2 = 80% (R$ 1.700), Faixa 3 = 100% (R$ 2.300) por vendedor, pela menor entre Voz e BL; precisa de 4+ HCs e 60% nas duas; Solução Digital abaixo de 100% derruba 1 faixa.</p>
+      <div class="mt-kpis">
+        <div class="mt-kpi"><div class="mt-kpi-l">HCs na rampa</div><div class="mt-kpi-v">${hcs.toLocaleString('pt-BR')}</div></div>
+        <div class="mt-kpi"><div class="mt-kpi-l">Trava (4+ HCs e 60% em Voz e BL)</div><div class="mt-kpi-v" style="color:${trava ? 'var(--green)' : 'var(--red-sem)'}">${hcs < 4 ? 'Inelegível (&lt;4 HCs)' : trava ? 'OK' : 'Abaixo de 60%'}</div></div>
+        <div class="mt-kpi"><div class="mt-kpi-l">Faixa apurada → final (após SD)</div><div class="mt-kpi-v">${faixaBase.label} → ${faixaFinal.label}</div></div>
+        <div class="mt-kpi"><div class="mt-kpi-l">Bônus hoje</div><div class="mt-kpi-v" style="color:var(--green)">${s2fmt(bonus)}</div></div>
+      </div>
+      <div class="mt-grade">
+        ${mtCartao({ titulo: 'Móvel Voz — meta de HC', serie: serie.voz, meta: mVoz, faixas: MT_FAIXAS_HC, escalaMax: 110, cal, dias: serie.dias, extraFaixa: bonusDaFaixa })}
+        ${mtCartao({ titulo: 'Fixa Básica BL — meta de HC', serie: serie.bl, meta: mBl, faixas: MT_FAIXAS_HC, escalaMax: 110, cal, dias: serie.dias, extraFaixa: bonusDaFaixa })}
+        ${mtCartao({ titulo: 'Solução Digital — meta de HC (receita)', serie: serie.sd, meta: mSd, faixas: [{ l: 'Meta', p: 100, cor: '#16A34A' }], escalaMax: 110, cal, dias: serie.dias, dinheiro: true,
+          nota: 'Não define faixa: abaixo de 100% a faixa do bônus cai uma posição (item 2.7-iii-6).' })}
+      </div>
+      <div class="mt-nota">"Ganho" = bônus total da faixa com os ${hcs.toLocaleString('pt-BR')} HCs de hoje (vale a menor faixa entre Voz e BL).</div>
+    </div>
+    <div class="mt-nota">Dia da venda = DATA REF; dias úteis de segunda a sexta, sem feriados. ${fora ? `${fora.toLocaleString('pt-BR')} registro(s) sem DATA REF do mês entram no ponto de partida do gráfico (contam no total).` : ''}</div>`;
 }
 
 function initAace() {

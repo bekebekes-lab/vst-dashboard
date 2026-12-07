@@ -3,7 +3,7 @@
 // mostra para ela. Ao mudar a regra no Dash atual, atualizar aqui. (As abas Pedidos e Conectividade/SD ainda não existem no Beta2.)
 
 export const ABAS_PERMITIDAS_POR_PERFIL = {
-  'admin':          ['gerencial', 'producao', 'discadora', 'simulador2', 'aace', 'churn', 'carteira', 'qualidade', 'acessos', 'conectividade'],
+  'admin':          ['gerencial', 'producao', 'discadora', 'simulador2', 'aace', 'metas', 'churn', 'carteira', 'qualidade', 'acessos', 'conectividade'],
   'admin_gestao':   ['gerencial', 'producao', 'discadora', 'churn', 'acessos', 'conectividade'],
   'admin_beta':     ['gerencial', 'producao', 'carteira', 'acessos', 'conectividade'],
   'gestor_macro':   ['gerencial', 'discadora', 'acessos', 'conectividade'],
@@ -25,7 +25,8 @@ const gfPodeVer = u => u?.perfil === 'admin' && GF_EMAILS_PERMITIDOS.includes((u
 export function getAbasPermitidas(usuario) {
   const base = ABAS_PERMITIDAS_POR_PERFIL[usuario?.perfil] || ['gerencial'];
   const extras = usuario?.acesso_extra_abas || [];
-  const todas = extras.length ? [...new Set([...base, ...extras])] : base;
+  // Metas: só admin master (perfil 'admin'), nem por acesso extra (index.html mtPodeVer)
+  const todas = (extras.length ? [...new Set([...base, ...extras])] : base).filter(a => a !== 'metas' || usuario?.perfil === 'admin');
   const comGerfin = gfPodeVer(usuario) ? [...new Set([...todas, 'gerfin'])] : todas.filter(a => a !== 'gerfin');
   return ehAdminLike(usuario?.perfil) || extras.includes('painel') ? [...new Set([...comGerfin, 'painel'])] : comGerfin.filter(a => a !== 'painel');
 }

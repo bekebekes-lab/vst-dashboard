@@ -38,6 +38,7 @@ export const MENU = [
   { grupo: 'Simuladores', itens: [
     { id: 'simulador2', rotulo: 'Simulador 2.0', icone: 'calc', beta: true },
     { id: 'aace', rotulo: 'Simulador de AACE', icone: 'calc', beta: true },
+    { id: 'metas', rotulo: 'Metas', icone: 'chart', beta: true },
   ]},
   { grupo: 'Operação', itens: [
     { id: 'pedidos', rotulo: 'Pedidos', icone: 'file' },
