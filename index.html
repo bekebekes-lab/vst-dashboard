@@ -2822,6 +2822,10 @@
     <style>
       #tab-metas .mt-topo { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:4px 0 14px; font-size:12px; color:var(--text-2); }
       #tab-metas .mt-topo b { color:var(--text); }
+      #tab-metas .mt-seg { display:inline-flex; border:1px solid var(--border); border-radius:8px; overflow:hidden; background:var(--surface); }
+      #tab-metas .mt-seg button { border:0; background:transparent; padding:6px 12px; font:inherit; font-size:12px; color:var(--text-2); cursor:pointer; }
+      #tab-metas .mt-seg button + button { border-left:1px solid var(--border); }
+      #tab-metas .mt-seg button.ativo { background:var(--brand); color:#fff; font-weight:700; }
       #tab-metas .mt-aviso { background:#FEF3C7; color:#92400E; border:1px solid #FCD34D; border-radius:8px; padding:8px 12px; font-size:12px; margin-bottom:12px; }
       #tab-metas .mt-erro { background:#FEE2E2; color:#991B1B; border:1px solid #FCA5A5; border-radius:8px; padding:8px 12px; font-size:12px; margin-bottom:12px; }
       #tab-metas .mt-secao { margin-bottom:22px; }
@@ -9941,7 +9945,9 @@ async function aaceSimExcluir(id) {
 const MT_FAIXAS_FATOR = [{ l: 'Faixa 1', p: 100, cor: '#D97706' }, { l: 'Faixa 2', p: 120, cor: '#2563EB' }, { l: 'Faixa 3', p: 140, cor: '#16A34A' }];
 const MT_FAIXAS_HC = [{ l: 'Faixa 1', p: 60, cor: '#D97706' }, { l: 'Faixa 2', p: 80, cor: '#2563EB' }, { l: 'Faixa 3', p: 100, cor: '#16A34A' }];
 const MT_ROT_VISAO = { ativo: 'Somente ativo', ativacao: '+ Ativação', aprovados: '+ Aprovados', geral: 'Geral' };
-let MT_CFG = null, mtReq = 0;
+let MT_CFG = null, mtReq = 0, mtVisao = null;   // mtVisao: escopo escolhido na própria aba (null = o do Simulador 2.0)
+const mtEscopo = () => mtVisao || s2Visao || 'ativo';
+function mtMudarEscopo(v) { mtVisao = v; renderMetas(); }
 
 function mtPodeVer(u) { return u?.perfil === 'admin'; }
 
@@ -9972,7 +9978,7 @@ async function initMetas() {
 // Linha sem DATA REF ou com data fora do mês entra no ponto de partida do gráfico, para o total bater com o Simulador.
 function mtSerieDiaria(ano, mes) {
   const dias = new Date(ano, mes, 0).getDate();
-  const filas = FILAS_POR_VISAO[s2Visao] || FILAS_POR_VISAO.ativo;
+  const filas = FILAS_POR_VISAO[mtEscopo()] || FILAS_POR_VISAO.ativo;
   const nova = () => ({ inicio: 0, dia: new Array(dias).fill(0), foraDoMes: 0 });
   const s = { voz: nova(), bl: nova(), sd: nova() };
   (ALL_DATA || []).forEach(r => {
@@ -10016,7 +10022,7 @@ function mtBarra(pct, faixas, escalaMax) {
 
 // Gráfico do realizado acumulado dia a dia × linhas das faixas, com a projeção no ritmo dos dias úteis.
 function mtGrafico(serie, dias, cal, linhas, projecao, dinheiro) {
-  const W = 600, H = 210, pl = 48, pr = 70, pt = 12, pb = 24, iw = W - pl - pr, ih = H - pt - pb;
+  const W = 600, H = 210, pl = 48, pr = 92, pt = 12, pb = 24, iw = W - pl - pr, ih = H - pt - pb;
   const ate = cal.ultimoDia;
   const maxY = Math.max(1, ...linhas.map(l => l.v), ate ? serie.acum[ate - 1] : 0, projecao || 0) * 1.08;
   const x = d => pl + (d - 1) / Math.max(dias - 1, 1) * iw, y = v => pt + ih - v / maxY * ih;
@@ -10096,7 +10102,7 @@ function renderMetas() {
   box.innerHTML = `${avisos}
     <div class="mt-topo">
       <span>Competência <b>${String(mes).padStart(2, '0')}/${ano}</b> (Período do topo)</span>
-      <span>Escopo <b>${MT_ROT_VISAO[s2Visao] || s2Visao}</b> (o mesmo do Simulador 2.0)</span>
+      <span class="mt-seg" role="group" aria-label="Escopo">${Object.entries(MT_ROT_VISAO).map(([k, r]) => `<button type="button" class="${k === mtEscopo() ? 'ativo' : ''}" aria-pressed="${k === mtEscopo()}" onclick="mtMudarEscopo('${k}')">${r}</button>`).join('')}</span>
       <span>Cluster <b>${cluster}</b></span>
       <span>Dias úteis <b>${cal.decorridos}</b> de ${cal.total} decorridos · <b>${cal.restantes}</b> restantes</span>
     </div>

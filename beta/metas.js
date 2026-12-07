@@ -52,7 +52,7 @@ function barra(pct, faixas, max) {
 }
 
 function grafico(serie, dias, cal, linhas, proj, dinheiro) {
-  const W = 600, H = 210, pl = 48, pr = 76, pt = 12, pb = 24, iw = W - pl - pr, ih = H - pt - pb, ate = cal.ultimoDia;
+  const W = 600, H = 210, pl = 48, pr = 92, pt = 12, pb = 24, iw = W - pl - pr, ih = H - pt - pb, ate = cal.ultimoDia;
   const maxY = Math.max(1, ...linhas.map(l => l.v), ate ? serie.acum[ate - 1] : 0, proj || 0) * 1.08;
   const x = d => pl + (d - 1) / Math.max(dias - 1, 1) * iw, y = v => pt + ih - v / maxY * ih;
   const pts = serie.acum.slice(0, ate).map((v, i) => `${x(i + 1).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
