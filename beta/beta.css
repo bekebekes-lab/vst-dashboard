@@ -653,3 +653,6 @@ ul.aa-corpo { margin: 0; padding-left: calc(var(--e5) + 18px); font-size: 13px; 
 .mt-graf svg { width: 100%; height: auto; display: block; margin-top: 8px; }
 .mt-kpis { margin-bottom: var(--e3, 12px); }
 .mt-card .tab td:first-child { white-space: nowrap; }
+
+/* Simulador de AACE: 💾 Salvar com marca de alterações não gravadas no banco */
+.aa-salvar.sujo::after { content: ' •'; }

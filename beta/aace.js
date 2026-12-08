@@ -24,7 +24,9 @@ export function criarAace(host, ctx) {
   const $ = s => host.querySelector(s);
 
   // ── persistência local (index.html aaceSalvar / aaceCarregarSalvo, 9015-9024) ───────────────────────────
-  function salvarLocal() { try { localStorage.setItem(AACE_STORAGE_KEY, JSON.stringify(AACE)); } catch (e) { /* sem storage: segue sem lembrar */ } }
+  // Toda alteração fica guardada neste navegador; o botão 💾 Salvar grava no banco, na simulação compartilhada.
+  function marcarSujo(v) { st.sujo = v; const b = $('#aa-b-salvar'); if (b) { b.classList.toggle('sujo', v); b.title = v ? 'Há alterações não salvas no banco — clique para salvar' : 'Grava as alterações na simulação aberta (ou pede um nome para salvar uma nova)'; } }
+  function salvarLocal() { try { localStorage.setItem(AACE_STORAGE_KEY, JSON.stringify(AACE)); } catch (e) { /* sem storage: segue sem lembrar */ } marcarSujo(true); }
   function carregarLocal() {
     try {
       const bruto = localStorage.getItem(AACE_STORAGE_KEY);
@@ -41,6 +43,7 @@ export function criarAace(host, ctx) {
       <div class="aa-pagina">
       <section class="painel aa-topo"><div class="aa-barra">
         <div class="aa-acoes">
+          <button type="button" class="btn btn-marca aa-salvar" id="aa-b-salvar" title="Grava as alterações na simulação aberta (ou pede um nome para salvar uma nova)">💾 Salvar</button>
           <button type="button" class="btn" id="aa-b-sims" title="Salva a simulação com um nome e abre as dos outros admins">Simulações salvas</button>
           <button type="button" class="btn" id="aa-b-imp" title="Preenche o Lado A com o analítico de comissão (CSV) e o extrato resumido do AACE">Importar extrato</button>
           <button type="button" class="btn" id="aa-b-vst" title="Lê o cluster e o CNPJ/HC da VST salvos no Simulador 2.0 e aplica ao Lado B">Cluster e CNPJ/HC da VST</button>
@@ -119,6 +122,7 @@ export function criarAace(host, ctx) {
       const el = e.target.closest('[data-aa]'); if (el && el.tagName === 'SELECT') alterou(el.dataset.lado, el.dataset.aa, el.value);
       if (e.target.id === 'aace-g-tabela') { AACE.g.tabela = e.target.value; salvarLocal(); renderResultado(); }   // aaceAlterouGeral
     });
+    $('#aa-b-salvar').addEventListener('click', salvarRapido);
     $('#aa-b-sims').addEventListener('click', abrirPainelSims);
     $('#aa-b-sims-fechar').addEventListener('click', abrirPainelSims);
     $('#aa-b-imp').addEventListener('click', abrirImportador);
@@ -494,15 +498,15 @@ export function criarAace(host, ctx) {
   }
   async function simSalvar(atualizar) {
     const nome = ($('#aace-sim-nome').value || '').trim();
-    if (!nome) { simMsg('Dê um nome à simulação antes de salvar.', true); return; }
+    if (!nome) { simMsg('Dê um nome à simulação antes de salvar.', true); return false; }
     const u = ctx().usuario();
-    if (!u) { simMsg('Faça login para salvar.', true); return; }
+    if (!u) { simMsg('Faça login para salvar.', true); return false; }
     const dados = { v: 1, a: AACE.a, b: AACE.b, g: AACE.g };
     try {
       if (atualizar && st.sim) {
         const { data, error } = await supa.from('simulacoes_aace').update({ nome, dados, atualizado_em: new Date().toISOString() }).eq('id', st.sim.id).select('id');
         if (error) throw error;
-        if (!data || !data.length) { simMsg('Só quem salvou a simulação pode atualizá-la. Use "Salvar como nova" para guardar a sua cópia.', true); return; }
+        if (!data || !data.length) { simMsg('Só quem salvou a simulação pode atualizá-la. Use "Salvar como nova" para guardar a sua cópia.', true); return false; }
         st.sim.nome = nome;
         simMsg('Simulação "' + nome + '" atualizada.');
       } else {
@@ -512,10 +516,26 @@ export function criarAace(host, ctx) {
         simMsg('Simulação "' + nome + '" salva. Os outros admins já conseguem abri-la.');
       }
       simAtualizarUi();
+      marcarSujo(false);
       simListar();
+      return true;
     } catch (e) {
       simMsg(simErro(e), true);
+      return false;
     }
+  }
+  // 💾 Salvar: com uma simulação SUA aberta, grava nela; senão abre o painel para dar nome e salvar como nova
+  async function salvarRapido() {
+    const u = ctx().usuario();
+    if (st.sim && u && st.sim.dono === u.id) {
+      const ok = await simSalvar(true);
+      aaceMsg(ok ? 'Simulação "' + st.sim.nome + '" salva às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '.' : $('#aace-sim-msg').textContent, !ok);
+      return;
+    }
+    const el = $('#aace-simulacoes');
+    if (el.hidden) abrirPainelSims();
+    $('#aace-sim-nome').focus(); el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    aaceMsg(st.sim ? 'Esta simulação é de outro admin: dê um nome e clique em "Salvar como nova" para guardar a sua cópia.' : 'Dê um nome à simulação e clique em "Salvar como nova" — fica salva no banco e visível a todos os admins.');
   }
   async function simAbrir(id) {
     try {
@@ -528,7 +548,7 @@ export function criarAace(host, ctx) {
       st.sim = { id: data.id, nome: data.nome, dono: data.criado_por, donoNome: data.criado_por_nome || '' };
       const meu = ctx().usuario()?.id === data.criado_por;
       $('#aace-sim-nome').value = meu ? data.nome : data.nome + ' (cópia)';
-      salvarLocal(); renderForm(); renderResultado(); simAtualizarUi();
+      salvarLocal(); renderForm(); renderResultado(); simAtualizarUi(); marcarSujo(false);
       simMsg('Simulação "' + data.nome + '" aberta' + (data.criado_por_nome ? ' (salva por ' + data.criado_por_nome + ')' : '') + '.' + (meu ? '' : ' Para guardar alterações, use "Salvar como nova".'));
       simListar();
     } catch (e) {
