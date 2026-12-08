@@ -14,7 +14,7 @@ import { s2fmt } from './politica-sim.js';
 import {
   AACE, AACE_STORAGE_KEY, AACE_SECOES, AACE_SECOES_ESPELHADAS, AACE_CAMPOS_LINHA,
   aaceEstadoPadrao, aaceValor, aaceEspelhado, aaceSomenteImport, aaceEstadoEfetivo, aaceCalcular, aaceNum, aaceFmtPct, aaceFmtNum,
-  aaceLerCsv, aaceMapearAnalitico, aaceAplicarResumo,
+  aaceLerCsv, aaceLerXlsx, aaceMapearAnalitico, aaceAplicarResumo,
 } from './aace-regras.js';
 import { FAIXAS_BONUS_PRODUTIVIDADE } from './politica-sim.js';
 
@@ -70,7 +70,7 @@ export function criarAace(host, ctx) {
         <div class="painel-ctl"><button type="button" class="btn btn-fantasma" id="aa-b-imp-fechar">Fechar</button></div></header>
         <div class="painel-corpo">
           <div class="aa-imp-grid">
-            <label class="sm-campo"><span>1. Analítico de comissão (CSV)</span><input type="file" id="aace-imp-csv" accept=".csv,.txt">
+            <label class="sm-campo"><span>1. Analítico de comissão (CSV ou Excel .xlsx)</span><input type="file" id="aace-imp-csv" accept=".csv,.txt,.xlsx,.xls">
               <small class="sm-dica">Arquivo COMISS_ANALITICO_PME_…csv (dentro do ZIP). Preenche produção, renovação por faixa, redução, estornos e carteira.</small></label>
             <label class="sm-campo"><span>2. Extrato resumido (opcional): cole o texto do PDF</span>
               <textarea id="aace-imp-pdf" rows="5" placeholder="Abra o PDF do extrato resumido, selecione tudo (Ctrl+A), copie e cole aqui. Traz CNPJs novos, Net Adds, churn, vendedores e o enquadramento por indicador."></textarea></label>
@@ -425,9 +425,16 @@ export function criarAace(host, ctx) {
       const notas = [];
       if (arq) {
         const buf = await arq.arrayBuffer();
-        let texto;
-        try { texto = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { texto = new TextDecoder('windows-1252').decode(buf); }
-        const m = aaceMapearAnalitico(aaceLerCsv(texto));
+        const u = new Uint8Array(buf, 0, 4), ehXlsx = u[0] === 0x50 && u[1] === 0x4b;   // .xlsx é um zip (começa com "PK")
+        let linhas;
+        if (ehXlsx) linhas = await aaceLerXlsx(buf);
+        else if (/\.xls$/i.test(arq.name)) throw new Error('Arquivo .xls antigo: abra no Excel e salve como .xlsx ou CSV.');
+        else {
+          let texto;
+          try { texto = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { texto = new TextDecoder('windows-1252').decode(buf); }
+          linhas = aaceLerCsv(texto);
+        }
+        const m = aaceMapearAnalitico(linhas);
         Object.assign(est, m.est); notas.push(...m.notas);
       }
       let des = {};

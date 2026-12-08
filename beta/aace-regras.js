@@ -404,6 +404,63 @@ export function aaceFmtPct(v) { return (v || 0).toFixed(1).replace('.', ',') + '
 export function aaceFmtNum(v) { return (v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 }); }
 
 // ── origem: index.html linhas 9280-9438 (copiado sem alteração, só com "export") ──
+// linha de CSV separada por vírgula → ponto e vírgula (respeitando aspas), para o leitor único abaixo
+function aaceTrocarSeparador(l) {
+  let out = '', aspas = false;
+  for (const ch of l) { if (ch === '"') { aspas = !aspas; out += ch; } else out += (ch === ',' && !aspas) ? ';' : ch; }
+  return out;
+}
+// Planilha .xlsx (Excel) → mesmas linhas {coluna: valor} do CSV. Lê a 1ª aba. Sem biblioteca: o .xlsx é um zip de XMLs,
+// descompactado com o DecompressionStream do navegador. (.xls antigo, binário, não é suportado: salvar como .xlsx ou CSV.)
+export async function aaceLerXlsx(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('Arquivo não é um .xlsx válido (se for .xls antigo, salve como .xlsx ou CSV).');
+  const arquivos = {};
+  let p = dv.getUint32(eocd + 16, true);
+  for (let n = dv.getUint16(eocd + 10, true); n > 0; n--) {
+    const metodo = dv.getUint16(p + 10, true), tam = dv.getUint32(p + 20, true), lNome = dv.getUint16(p + 28, true);
+    const lExtra = dv.getUint16(p + 30, true), lCom = dv.getUint16(p + 32, true), local = dv.getUint32(p + 42, true);
+    arquivos[dec.decode(u8.subarray(p + 46, p + 46 + lNome))] = { metodo, tam, local };
+    p += 46 + lNome + lExtra + lCom;
+  }
+  const ler = async nome => {
+    const a = arquivos[nome];
+    if (!a) return null;
+    const ini = a.local + 30 + dv.getUint16(a.local + 26, true) + dv.getUint16(a.local + 28, true);
+    const dados = u8.subarray(ini, ini + a.tam);
+    if (a.metodo === 0) return dec.decode(dados);
+    const s = new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return dec.decode(await new Response(s).arrayBuffer());
+  };
+  const xml = t => new DOMParser().parseFromString(t, 'application/xml');
+  const tags = (no, nome) => Array.from(no.getElementsByTagName(nome));
+  // 1ª aba: workbook.xml → id da relação → caminho da planilha
+  let caminho = 'xl/worksheets/sheet1.xml';
+  const wb = await ler('xl/workbook.xml'), rels = await ler('xl/_rels/workbook.xml.rels');
+  if (wb && rels) {
+    const aba = tags(xml(wb), 'sheet')[0], rid = aba && (aba.getAttribute('r:id') || aba.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
+    const rel = tags(xml(rels), 'Relationship').find(r => r.getAttribute('Id') === rid);
+    if (rel) { const alvo = rel.getAttribute('Target'); caminho = alvo.startsWith('/') ? alvo.slice(1) : 'xl/' + alvo.replace(/^\.\//, ''); }
+  }
+  const ssTxt = await ler('xl/sharedStrings.xml');
+  const ss = ssTxt ? tags(xml(ssTxt), 'si').map(si => tags(si, 't').map(t => t.textContent).join('')) : [];
+  const abaTxt = await ler(caminho);
+  if (!abaTxt) throw new Error('Não achei a planilha dentro do .xlsx.');
+  const col = ref => { let c = 0; for (const ch of ref.replace(/\d+/g, '')) c = c * 26 + ch.charCodeAt(0) - 64; return c - 1; };
+  const linhas = tags(xml(abaTxt), 'row').map(r => {
+    const out = [];
+    tags(r, 'c').forEach(c => {
+      const t = c.getAttribute('t'), v = tags(c, 'v')[0];
+      out[col(c.getAttribute('r') || '')] = t === 's' ? (ss[+(v && v.textContent)] ?? '') : t === 'inlineStr' ? tags(c, 't').map(x => x.textContent).join('') : (v ? v.textContent : '');
+    });
+    return out;
+  }).filter(l => l.some(x => x !== undefined && String(x).trim() !== ''));
+  if (!linhas.length) return [];
+  const cab = linhas[0].map(h => String(h ?? '').trim());
+  return linhas.slice(1).map(l => { const o = {}; cab.forEach((h, i) => { if (h) o[h] = String(l[i] ?? '').trim(); }); return o; });
+}
 export function aaceLerCsv(texto) {
   const linhas = texto.replace(/^﻿/, '').replace(/\r/g, '').split('\n').filter(l => l.trim());
   const dividir = l => {
@@ -417,6 +474,7 @@ export function aaceLerCsv(texto) {
     return out;
   };
   const cab = dividir(linhas[0]).map(h => h.trim());
+  if (cab.length < 3 && linhas[0].includes(',')) return aaceLerCsv(linhas.map(l => aaceTrocarSeparador(l)).join('\n'));
   return linhas.slice(1).map(l => {
     const c = dividir(l), o = {};
     cab.forEach((h, i) => { o[h] = (c[i] ?? '').trim(); });
@@ -564,7 +622,7 @@ export function aaceMapearAnalitico(rows) {
   if (Math.abs(pago.outros) > 0.005) notas.push(`R$ ${aaceFmtNum(pago.outros)} de eventos não reconhecidos entraram em "Estornos e recálculos" para o total bater com o extrato.`);
 
   const redTot = Object.values(itens).reduce((s, a) => s + a.red, 0) + Object.values(renov).reduce((s, a) => s + a.red, 0);
-  notas.unshift(`CSV: ${lidas} linhas lidas, ${usadas} usadas. Modalidade ${est.modalidade === 'master' ? 'Master' : 'Elite'}`
+  notas.unshift(`Analítico: ${lidas} linhas lidas, ${usadas} usadas. Modalidade ${est.modalidade === 'master' ? 'Master' : 'Elite'}`
     + (clusterMovel ? `, cluster Móvel ${clusterMovel}` : '') + (cF ? `, Fixa ${cF[0]}` : '') + (vt ? `, renovação pela Tabela ${vt[0][0]}` : '') + '.');
   notas.push(`Renovação/Migração em ${Object.keys(renov).length} faixas de Delta; ${redTot} linhas com redução (${est.reducaoPct || '60'}% do fator); estornos e recálculos: saldo de R$ ${aaceFmtNum(saldo)}; fora da área: ${(recFixo > 0 ? recFora / recFixo * 100 : 0).toFixed(1).replace('.', ',')}% da receita (por tipo); total pago no extrato: R$ ${aaceFmtNum(total)}.`);
   return { est, notas };
