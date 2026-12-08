@@ -9151,6 +9151,26 @@ function aaceCategoriaDaNota(nota100, dv, db) {
 }
 
 // s = campos de um lado; g = parâmetros gerais. Devolve tudo que a tela mostra.
+// Lado preenchido pelo CSV do analítico: cada item do resultado é o valor que a Claro PAGOU (est.pagoExtrato,
+// gravado pelo importador), não o recalculado pela política. Metas, faixas e regras só valem no preenchimento manual.
+// Os detalhes (fatores, faixas, teto) continuam mostrando a regra, só para referência.
+function aaceUsarPagoDoExtrato(s, r) {
+  let p = null;
+  try { p = s.pagoExtrato ? JSON.parse(s.pagoExtrato) : null; } catch (e) { p = null; }
+  if (!p) return r;
+  const v = k => Number(p[k]) || 0;
+  r.comMovel = v('movel'); r.comFixa = v('fixa');
+  r.modulos = { ...r.modulos, comissao: v('modulos') }; r.m2m = { ...r.m2m, comissao: 0 };
+  r.conect = { ...r.conect, comissao: v('conect') }; r.conectRenov = { ...r.conectRenov, comissao: 0 };
+  r.sd = { ...r.sd, comissao: v('sd') }; r.renov = { ...r.renov, comissao: v('renov') }; r.conv = { ...r.conv, comissao: v('conv') };
+  r.bonusCat = { ...r.bonusCat, valor: v('bonusCat') }; r.manut = { ...r.manut, pago: v('manut') }; r.prod = { ...r.prod, total: v('prod') };
+  r.ajustes = v('ajustes') + v('outros');
+  r.comAtivacao = r.comMovel + r.modulos.comissao + r.comFixa + r.conect.comissao + r.sd.comissao;
+  r.total = r.comAtivacao + r.renov.comissao + r.conv.comissao + r.bonusCat.valor + r.manut.pago + r.prod.total + r.ajustes;
+  r.pagoDoExtrato = true;
+  r.avisos = ['Valores por item = os PAGOS no extrato importado. Os detalhes abaixo mostram a regra da política só como referência.', ...r.avisos];
+  return r;
+}
 function aaceCalcular(s, g) {
   const n = k => aaceNum(s[k]);
   // Automático: Elite exige no mínimo 4 vendedores (2.1-iii); com menos de 4 HCs informados o AACE é Master
@@ -9306,8 +9326,8 @@ function aaceCalcular(s, g) {
 
   const total = comAtivacao + renov.comissao + conv.comissao + bonusCat.valor + manut.pago + prod.total + ajustes;
   const fxForca = { voz: s.faixaMovel !== 'auto', movelBl: s.faixaMovel !== 'auto', fixaBl: s.faixaFixa !== 'auto', fixaTv: s.faixaFixa !== 'auto', fixaFone: s.faixaFixa !== 'auto', conect: s.faixaConect !== 'auto' };
-  return { master, modAuto, ajustes, reducaoTotal, regiao, C, sug, pct, fx, fxAuto, metaInf, dAuto, fxForca, real, itens, modulos, m2m, hotel, conect, conectRenov, sd, renov, conv,
-    comMovel, comFixa, comAtivacao, baseBonusCat, baseTeto, bonusCat, manut, prod, total, avisos };
+  return aaceUsarPagoDoExtrato(s, { master, modAuto, ajustes, reducaoTotal, regiao, C, sug, pct, fx, fxAuto, metaInf, dAuto, fxForca, real, itens, modulos, m2m, hotel, conect, conectRenov, sd, renov, conv,
+    comMovel, comFixa, comAtivacao, baseBonusCat, baseTeto, bonusCat, manut, prod, total, avisos });
 }
 
 // ─── Interface ───────────────────────────────────────────────────────────────
@@ -9666,7 +9686,9 @@ function aaceMapearAnalitico(rows) {
   const defItem = Object.fromEntries(AACE_ITENS.map(i => [i.k, i]));
   const perto = (a, b) => Math.abs(a - b) < 0.006;
   const acum = k => itens[k] || (itens[k] = { qtd: 0, rec: 0, red: 0, fora: 0 });
-  let saldo = 0, total = 0, linhasAtivas = 0, convRec = 0, convCom = 0, sdRec = 0, sdCom = 0, modRec = 0, recFora = 0, recFixo = 0, lidas = 0, usadas = 0;
+  const adicLidos = [];   // fator incremental (adicional por meta) pago em cada linha: revela a faixa de atingimento
+  const pago = { movel: 0, modulos: 0, fixa: 0, conect: 0, sd: 0, renov: 0, conv: 0, bonusCat: 0, manut: 0, prod: 0, ajustes: 0, outros: 0 };
+  let saldo = 0, total = 0, bpCom = 0, linhasAtivas = 0, convRec = 0, convCom = 0, sdRec = 0, sdCom = 0, modRec = 0, recFora = 0, recFixo = 0, lidas = 0, usadas = 0;
 
   rows.forEach(r => {
     lidas++;
@@ -9675,14 +9697,30 @@ function aaceMapearAnalitico(rows) {
     const pctRaw = r['VALOR COMISSIONAMENTO (%)'];
     const pct = (pctRaw === undefined || pctRaw === '') ? 1 : aaceNum(pctRaw);
     total += com;
-    if (evento === 'estorno' || evento === 'recalculo') { saldo += com; usadas++; return; }
+    {   // balde do valor pago (independe do resto do mapeamento: tudo cai em algum balde, então a soma = total do extrato)
+      const fx = evento === 'ativacao fixa basica';
+      const b = evento.startsWith('estorno') || evento.startsWith('recalculo') ? 'ajustes'
+        : evento === 'manutencao base' ? 'manut'
+        : evento.startsWith('bonus') ? (tipo === 'bonus produtividade' ? 'prod' : tipo.startsWith('bonus categoria') ? 'bonusCat' : 'conv')
+        : !evento.startsWith('ativacao') ? 'outros'
+        : plano.startsWith('agregado') ? 'sd'
+        : fx ? 'fixa'
+        : (tipo === 'renovacao' || tipo === 'migracao') ? 'renov'
+        : tipo === 'tt pos-pj' ? 'modulos'
+        : 'movel';
+      pago[b] += com;
+    }
+    // "Estorno", "Estorno Fixa Básica", "Recálculo"... entram todos no saldo
+    if (evento.startsWith('estorno') || evento.startsWith('recalculo')) { saldo += com; usadas++; return; }
     if (evento === 'manutencao base') { linhasAtivas = Math.max(linhasAtivas, qtd); usadas++; return; }
+    // Bônus Produtividade não é plugin: o simulador o calcula por HCs e faixa (extrato resumido); aqui só informa o valor pago
+    if (evento === 'bonus' && tipo === 'bonus produtividade') { bpCom += com; usadas++; return; }
     if (evento.startsWith('bonus')) { convRec += rec; convCom += com; usadas++; return; }
     if (!evento.startsWith('ativacao') || (com === 0 && rec === 0) || pct <= 0) return; // não remunerado
     const redLinhas = pct < 1 ? qtd : 0;
     if (pct < 1) redPcts.push(Math.round(pct * 100));
     const fixa = evento === 'ativacao fixa basica';
-    if (plano === 'agregado movel') { sdRec += rec; sdCom += com; usadas++; return; }
+    if (plano.startsWith('agregado')) { sdRec += rec; sdCom += com; usadas++; return; }   // Agregado Móvel e Agregado Fixa BL
 
     if (!fixa && (tipo === 'renovacao' || tipo === 'migracao')) {
       let faixa = r.DSC_TICKET_DELTA_RECEITA ? aaceFaixaDelta(aaceNum(r.DSC_TICKET_DELTA_RECEITA)) : 0;
@@ -9709,6 +9747,7 @@ function aaceMapearAnalitico(rows) {
     const a = acum(k); a.qtd += qtd; a.rec += rec; a.red += redLinhas; usadas++;
     recFixo += rec;
     const seg = it.grupo === 'movel' ? 'movel' : 'fixa';
+    if (com > 0) adicLidos.push({ seg, adic: it.adic, inc: aaceNum(r.DSC_FATOR_INCREMENTAL), peso: Math.max(qtd, 1) });
     if (perto(fx, t1.eFora) || perto(fx, t1.mFora)) { recFora += rec; a.fora += qtd; }    // fator "fora da área"
     else if (['P', 'M', 'G'].some(c => perto(fx, t1[c]))) { votos.elite++; ['P', 'M', 'G'].forEach(c => { if (perto(fx, t1[c])) votos[seg][c]++; }); }
     else if (perto(fx, t1.mDentro)) votos.master++;
@@ -9734,6 +9773,30 @@ function aaceMapearAnalitico(rows) {
   const clusterMovel = cM ? cM[0] : (vt ? vt[0][1] : null);
   if (clusterMovel) est.clusterMovel = clusterMovel;
   if (cF) est.clusterFixa = cF[0];
+  // Faixa do fator adicional (item 2.3) pelo incremental pago: 0 = sem adicional; 1/2/3 = 100/120/140% da meta.
+  // Procura no cluster já identificado; se não achar, em qualquer cluster. Vence a faixa com mais linhas.
+  const faixaPorSeg = { movel: {}, fixa: {} };
+  adicLidos.forEach(({ seg, adic, inc, peso }) => {
+    let f = null;
+    if (inc <= 0) f = 0;
+    else {
+      const cl = seg === 'movel' ? clusterMovel : (cF ? cF[0] : null);
+      const achar = cs => { for (let i = 0; i < 3 && f == null; i++) if (cs.some(c => perto(AACE_ADIC[adic][i][c], inc))) f = i + 1; };
+      if (cl) achar([cl]);
+      if (f == null) achar(['P', 'M', 'G']);
+    }
+    if (f != null) faixaPorSeg[seg][f] = (faixaPorSeg[seg][f] || 0) + peso;
+  });
+  const fM = maior(faixaPorSeg.movel), fF = maior(faixaPorSeg.fixa);
+  if (fM) est.faixaMovel = fM[0];
+  if (fF) est.faixaFixa = fF[0];
+  if (fM || fF) notas.push('Fator adicional pelo incremental pago no extrato: ' + [fM && `Móvel Faixa ${fM[0]}`, fF && `Fixa Faixa ${fF[0]}`].filter(Boolean).join(', ') + ' (0 = abaixo de 100% da meta).');
+  // Bônus Produtividade: valor pago = HCs × valor da faixa. Só preenche se houver uma única combinação com 4+ HCs.
+  if (bpCom > 0) {
+    const cand = [1, 2, 3].map(f => ({ f, h: bpCom / FAIXAS_BONUS_PRODUTIVIDADE[f].valor })).filter(x => Math.abs(x.h - Math.round(x.h)) < 0.01 && Math.round(x.h) >= AACE_MIN_VENDEDORES_ELITE);
+    if (cand.length === 1) { est.hcs = String(Math.round(cand[0].h)); est.faixaProd = String(cand[0].f); notas.push(`Bônus Produtividade: R$ ${aaceFmtNum(bpCom)} = ${est.hcs} HCs × Faixa ${cand[0].f} (deduzido do extrato).`); }
+    else notas.push(`Bônus Produtividade pago: R$ ${aaceFmtNum(bpCom)}, mas não deu para deduzir HCs e faixa — cole o extrato resumido.`);
+  }
   est.modalidade = votos.master > votos.elite ? 'master' : 'elite';
   est.modulosRec = modRec ? modRec.toFixed(2) : '';
   if (sdRec) { est.sdRec = sdRec.toFixed(2); est.sdFator = (sdCom / sdRec * 100).toFixed(0); }
@@ -9746,6 +9809,8 @@ function aaceMapearAnalitico(rows) {
     est.reducaoPct = String(Object.entries(cont).sort((a, b) => b[1] - a[1])[0][0]);
   }
   est.extratoTotal = total.toFixed(2);
+  est.pagoExtrato = JSON.stringify(Object.fromEntries(Object.entries(pago).map(([k, x]) => [k, Math.round(x * 100) / 100])));
+  if (Math.abs(pago.outros) > 0.005) notas.push(`R$ ${aaceFmtNum(pago.outros)} de eventos não reconhecidos entraram em "Estornos e recálculos" para o total bater com o extrato.`);
 
   const redTot = Object.values(itens).reduce((s, a) => s + a.red, 0) + Object.values(renov).reduce((s, a) => s + a.red, 0);
   notas.unshift(`CSV: ${lidas} linhas lidas, ${usadas} usadas. Modalidade ${est.modalidade === 'master' ? 'Master' : 'Elite'}`
