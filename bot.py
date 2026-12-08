@@ -234,7 +234,20 @@ def baixar_relatorio(data_inicio_dt: date, data_fim_dt: date) -> Path:
         log.info("Screenshot pós-login salvo.")
 
         # ── Aguarda redirecionamento pós-login ─────────────────────────────
-        page.wait_for_url(lambda url: "/login" not in url, timeout=60_000)
+        # Se o NeoSales bloquear por excesso de acessos ("Limite temporário de acessos atingido. Tente novamente
+        # após ..."), para na hora com erro claro — insistir só estende o bloqueio.
+        fim = time.time() + 60
+        while "/login" in page.url:
+            aviso = page.get_by_text("Limite temporário de acessos")
+            if aviso.count() and aviso.first.is_visible():
+                texto = " ".join(aviso.first.inner_text().split())
+                page.screenshot(path=str(DOWNLOAD_DIR / "neosales_bloqueado.png"))
+                raise RuntimeError(f"NEOSALES BLOQUEOU O LOGIN POR EXCESSO DE ACESSOS: {texto} "
+                                   "Não dispare o bot de novo antes desse horário.")
+            if time.time() > fim:
+                page.screenshot(path=str(DOWNLOAD_DIR / "login_travado.png"))
+                raise RuntimeError("Login não saiu da tela /login em 60s (NeoSales lento, ou senha/2FA recusados).")
+            time.sleep(1)
         log.info("Login OK.")
 
         # ── Navega para Painel de Produção ─────────────────────────────────

@@ -12279,6 +12279,16 @@ async function triggerBotEAtualizar(btn) {
     });
     const data = await res.json();
 
+    // 429 = trava contra disparos em sequência (já rodando, intervalo mínimo ou NeoSales falhando): só avisa e
+    // recarrega a base que já existe — não é erro.
+    if (res.status === 429 && data.aguardar) {
+      alert(data.error);
+      btn.innerHTML = '↻ Carregando...';
+      loadData();
+      setTimeout(() => aplicarPermissoes(), 1000);
+      setTimeout(() => { btn.disabled = false; btn.innerHTML = originalText; }, 2500);
+      return;
+    }
     if (!res.ok) throw new Error(data.error || 'Erro ao disparar bot');
 
     // 2. Feedback visual — bot está rodando (~2min)
