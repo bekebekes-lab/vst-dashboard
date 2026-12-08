@@ -23,11 +23,16 @@ async function motivoParaEsperar(token) {
   } catch (e) { console.warn('trigger-bot: erro ao ler execuções', e.message); return null; }
   if (!runs.length) return null;
   const agora = Date.now();
-  const rodando = runs.find(x => x.status !== 'completed');
+  // "rodando" só conta se começou há menos de RODANDO_MAX_MIN: o job tem timeout de 15 min, então algo mais velho
+  // que isso e ainda "queued"/"in_progress" é execução fantasma do GitHub (ex.: 07/12 16:21 e 16:28) — não trava.
+  const RODANDO_MAX_MIN = 30;
+  const rodando = runs.find(x => x.status !== 'completed' && agora - Date.parse(x.created_at) < RODANDO_MAX_MIN * 60000);
   if (rodando) {
     const min = Math.max(0, Math.round((agora - Date.parse(rodando.created_at)) / 60000));
     return `O robô já está atualizando a base (começou há ${min} min). Aguarde ele terminar — os dados recarregam sozinhos.`;
   }
+  runs = runs.filter(x => x.status === 'completed');
+  if (!runs.length) return null;
   let falhas = 0;
   for (const x of runs) { if (FALHAS.has(x.conclusion)) falhas++; else break; }
   const intervalo = falhas >= 2 ? INTERVALO_FALHA_MIN : INTERVALO_MIN;
