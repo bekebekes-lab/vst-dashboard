@@ -6950,7 +6950,10 @@ async function fetchAbaDados(sheetName) {
   const hdrs = rows[0];
   const data = rows.slice(1).map(r => {
     let obj = {};
-    hdrs.forEach((h, i) => obj[h] = (r[i] || '').toString().trim());
+    // EQUIPE passa pela mesma normalização do mês atual (loadData) — sem isso,
+    // nomes com espaço duplo/travessão diferente nas abas antigas não batiam
+    // com a linha da equipe na visão Por Equipe (nem com EQUIPES_GESTORES).
+    hdrs.forEach((h, i) => obj[h] = h === 'EQUIPE' ? normalizarNomeEquipe(r[i]) : (r[i] || '').toString().trim());
     return obj;
   });
   HIST_SHEETS_CACHE[sheetName] = data;
@@ -6995,6 +6998,9 @@ function contarStatusPorTag(rows, filtros, statusSelecionados, cutoffDate, modoA
 
     const est = EQUIPES_ESTADOS[equipe] || '';
     const ges = EQUIPES_GESTORES[equipe] || 'Sem Gestor';
+    // Mesmo escopo travado do mês atual (supervisor/gestor/consultor só
+    // compara com a própria carteira, não com a empresa inteira).
+    if (!linhaDentroDoEscopo(r, filtros.escopo, equipe)) return;
     if (filtros.estado !== 'Todos' && est !== filtros.estado) return;
     if (filtros.gestores && filtros.gestores.length > 0 && !filtros.gestores.includes(ges)) return;
     if (filtros.equipes && filtros.equipes.length > 0 && !filtros.equipes.includes(equipe)) return;
@@ -7008,7 +7014,8 @@ function contarStatusPorTag(rows, filtros, statusSelecionados, cutoffDate, modoA
     // Tag de Unidade: mesma regra do render principal, vale nas 3 visões.
     if (filtros.tags && filtros.tags.length > 0 && !filtros.tags.includes(tag)) return;
 
-    const chave = porGestor ? ges : porEquipe ? equipe : tag;
+    // 'Sem Equipe' igual ao render principal (lá a linha vazia vira 'Sem Equipe').
+    const chave = porGestor ? ges : porEquipe ? (equipe || 'Sem Equipe') : tag;
 
     if (usarAguardando) {
       // Aguardando Instalação sozinho OU combinado com Ativo/Instalado:
@@ -8018,7 +8025,7 @@ async function renderProducao() {
 
   if (mostrarComparativo || mostrarMeses) {
     resultArea.innerHTML = '<div class="prod-empty">Calculando comparativo...</div>';
-    const filtros = { estado: filtroEstado, gestores: gestoresChecked, equipes: equipesChecked, consultores: consultoresChecked, uf: filtroUFBL, ufCliente: filtroUFCliente, ddd: filtroDDD, cidade: filtroCidade, grupo: filtroGrupo, tags: tagsFiltro };
+    const filtros = { estado: filtroEstado, gestores: gestoresChecked, equipes: equipesChecked, consultores: consultoresChecked, uf: filtroUFBL, ufCliente: filtroUFCliente, ddd: filtroDDD, cidade: filtroCidade, grupo: filtroGrupo, tags: tagsFiltro, escopo };
     const idRequisicao = ++prodComparativoReqId;
     if (mostrarComparativo) comparativo = await calcularComparativos(filtros, modoAgregacao);
     if (idRequisicao !== prodComparativoReqId) return; // uma nova chamada substituiu esta
