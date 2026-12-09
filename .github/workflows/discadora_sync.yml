@@ -2,15 +2,15 @@ name: Sincronizar histórico da discadora
 
 on:
   schedule:
-    # 03:15 UTC = 00:15 BRT — roda depois da virada do dia, sincroniza "ontem"
+    # 03:15 UTC = 00:15 BRT — roda depois da virada do dia, sincroniza os últimos 3 dias
     - cron: "15 3 * * *"
   workflow_dispatch:
     inputs:
       desde:
-        description: "Data inicial (YYYY-MM-DD) — deixe em branco pra sincronizar só ontem"
+        description: "Data inicial (YYYY-MM-DD) — deixe em branco pra sincronizar os últimos 3 dias"
         required: false
       ate:
-        description: "Data final (YYYY-MM-DD) — deixe em branco pra sincronizar só ontem"
+        description: "Data final (YYYY-MM-DD) — deixe em branco pra sincronizar os últimos 3 dias"
         required: false
 
 jobs:

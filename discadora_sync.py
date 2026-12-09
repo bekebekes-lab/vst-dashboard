@@ -2,8 +2,8 @@
 Sincroniza o histórico de ligações da discadora (MakeSystem) para a tabela
 discadora_ligacoes no Supabase.
 
-Por padrão sincroniza o dia de ontem (uso normal, 1x por dia via GitHub
-Actions). Para carga inicial (backfill), passe --desde/--ate.
+Por padrão sincroniza os últimos 3 dias até ontem (uso normal, 1x por dia
+via GitHub Actions; a janela cobre atrasos/pulos do cron). Para carga inicial (backfill), passe --desde/--ate.
 
 Busca um dia de cada vez usando os filtros data_hora_minima/data_hora_maxima
 que a API da discadora já suporta (mas o app nunca usava) — isso evita ter
@@ -33,6 +33,7 @@ MAX_PAGINAS_DIA = 20
 # custo, nunca gravamos linha a linha, mas ainda precisamos paginar tudo.
 MAX_PAGINAS_NAO_ATRIBUIDO = 500
 BATCH_SIZE = 500
+DIAS_PADRAO = 3
 
 # Regra de tarifação da Pentágono, validada contra dois dias reais de
 # relatório (99,96% de acerto): 30s mínimo; acima disso, blocos de 6s.
@@ -254,7 +255,7 @@ def sincronizar_dia(cron_secret, service_key, dia_str):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--desde", help="Data inicial YYYY-MM-DD (default: ontem)")
+    parser.add_argument("--desde", help=f"Data inicial YYYY-MM-DD (default: {DIAS_PADRAO} dias atrás)")
     parser.add_argument("--ate", help="Data final YYYY-MM-DD (default: ontem)")
     args = parser.parse_args()
 
@@ -266,7 +267,11 @@ def main():
 
     hoje_brt = datetime.now(BRT).date()
     ontem = hoje_brt - timedelta(days=1)
-    desde = datetime.strptime(args.desde, "%Y-%m-%d").date() if args.desde else ontem
+    # Sem datas, re-sincroniza os últimos DIAS_PADRAO dias (até ontem): o cron
+    # do GitHub atrasa horas e às vezes roda antes da meia-noite BRT ou pula um
+    # dia (02/12/2026 se perdeu assim). A gravação é upsert, então repetir um
+    # dia já salvo não duplica nada — só completa o que faltava.
+    desde = datetime.strptime(args.desde, "%Y-%m-%d").date() if args.desde else hoje_brt - timedelta(days=DIAS_PADRAO)
     ate = datetime.strptime(args.ate, "%Y-%m-%d").date() if args.ate else ontem
 
     total_dias = (ate - desde).days + 1
