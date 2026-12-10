@@ -118,6 +118,19 @@ async function carregarPagamentosSD() {
   return { ok: true, mapa };
 }
 
+// SD › prioridade (sim/não) por pedido. Mesma regra: sem tabela, a lista vem igual, só sem a coluna (prioridade_ok=false).
+async function carregarPrioridadeSD() {
+  const mapa = new Map();   // pedido -> 'sim' | 'nao'
+  const TAM = 50000;
+  for (let pagina = 0; pagina < 20; pagina++) {
+    const r = await supa(`/rest/v1/sd_prioridade?select=pedido,prioridade&order=pedido&limit=${TAM}&offset=${pagina * TAM}`);
+    if (!r.ok) return { ok: false, mapa: new Map() };
+    for (const l of r.json) mapa.set(l.pedido, l.prioridade);
+    if (r.json.length < TAM) break;
+  }
+  return { ok: true, mapa };
+}
+
 // ── universo de contratações (vem das planilhas, com cache em memória) ──────
 let _cache = null;      // { em, jornadas, equipes, abas }
 let _emAndamento = null;
@@ -392,9 +405,9 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && action === 'sd') {
       const uni = await universo(req.query.refresh === '1');
       // faturas pagas (1ª–5ª) por pedido; se a tabela ainda não existe, a lista vem igual, só sem as caixinhas (pagamentos_ok=false)
-      const pag = await carregarPagamentosSD();
-      const linhas = uni.sd.map(l => ({ ...l, pedidos: l.pedidos.map(p => ({ ...p, f: pag.mapa.get(p.pedido) || [] })) }));
-      return res.status(200).json({ linhas, pagamentos_ok: pag.ok, base_atualizada_em: new Date(uni.em).toISOString() });
+      const [pag, pri] = await Promise.all([carregarPagamentosSD(), carregarPrioridadeSD()]);
+      const linhas = uni.sd.map(l => ({ ...l, pedidos: l.pedidos.map(p => ({ ...p, f: pag.mapa.get(p.pedido) || [], pr: pri.mapa.get(p.pedido) || '' })) }));
+      return res.status(200).json({ linhas, pagamentos_ok: pag.ok, prioridade_ok: pri.ok, base_atualizada_em: new Date(uni.em).toISOString() });
     }
 
     if (req.method !== 'POST') return res.status(400).json({ error: 'Ação inválida' });
@@ -423,6 +436,29 @@ export default async function handler(req, res) {
       }
       if (!w.ok) throw erroTabela(w) || new ErroHttp(502, 'Não consegui salvar a marcação');
       auditar(ctx.quem, 'sd_marcar', { mes, cliente: linha.cliente, pedidos: pedidos.length, faturas, marcado });
+      return res.status(200).json({ ok: true });
+    }
+
+    // ── POST sd_prioridade: define a prioridade (sim / não / sem marcação) em TODOS os pedidos de uma linha da SD ──
+    if (action === 'sd_prioridade') {
+      const mes = (corpo.mes || '').toString();
+      const chaveLinha = (corpo.chave || '').toString();
+      const valor = (corpo.valor || '').toString();
+      if (!['sim', 'nao', ''].includes(valor)) throw new ErroHttp(400, 'Prioridade inválida');
+      const uni = await universo(false);
+      const linha = uni.sd.find(l => l.mes === mes && l.chave === chaveLinha);
+      if (!linha) throw new ErroHttp(404, 'Cliente não encontrado nessa base — atualize a SD e tente de novo');
+      const pedidos = [...new Set(linha.pedidos.map(p => p.pedido))].filter(p => /^[0-9A-Za-z._-]{1,40}$/.test(p));
+      if (!pedidos.length) throw new ErroHttp(400, 'Sem pedidos para marcar');
+      let w;
+      if (valor) {
+        const agora = new Date().toISOString();
+        w = await supa('/rest/v1/sd_prioridade?on_conflict=pedido', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: pedidos.map(pedido => ({ pedido, prioridade: valor, marcado_por: ctx.quem, marcado_em: agora })) });
+      } else {
+        w = await supa(`/rest/v1/sd_prioridade?pedido=in.(${pedidos.map(p => encodeURIComponent(p)).join(',')})`, { method: 'DELETE', prefer: 'return=minimal' });
+      }
+      if (!w.ok) throw erroTabela(w) || new ErroHttp(502, 'Não consegui salvar a prioridade');
+      auditar(ctx.quem, 'sd_prioridade', { mes, cliente: linha.cliente, pedidos: pedidos.length, valor: valor || null });
       return res.status(200).json({ ok: true });
     }
 
