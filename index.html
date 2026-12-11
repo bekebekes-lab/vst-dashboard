@@ -1795,6 +1795,8 @@
     #tab-carteira > .filters-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
     #tab-carteira > .filters-bar > .filter-group { flex: 1 1 170px; min-width: 0; }
     #tab-carteira > .filters-bar > .filter-group-acao { flex: 0 0 auto; }
+    /* busca: a regra geral zera o min-width com !important e o campo encolhia até sumir ("B..") */
+    #tab-carteira > .filters-bar > .filter-group-busca { flex: 2 1 320px; min-width: 260px !important; }
   }
   /* o painel do CNAE tem rótulos longos ("6120-5/01 · Telefonia móvel celular"): abre mais largo que o botão */
   #dd-content-carteira-cnae { width: max-content; min-width: 100%; max-width: min(520px, 90vw); }
@@ -3273,9 +3275,9 @@
           <option value="">Carregando...</option>
         </select>
       </div>
-      <div class="filter-group" style="min-width:260px;flex:1">
+      <div class="filter-group filter-group-busca">
         <label>Buscar (CNPJ ou razão social)</label>
-        <input type="text" id="carteira-busca" placeholder="Digite para buscar..." oninput="renderCarteiraBusca()" autocomplete="off">
+        <input type="text" id="carteira-busca" placeholder="CNPJ, razão social ou vários CNPJs colados" title="Cole vários CNPJs de uma vez (com ou sem pontos, um por linha ou separados por espaço/vírgula) para ver todos esses clientes" oninput="renderCarteiraBusca()" onpaste="colarListaNoCampo(event)" autocomplete="off">
       </div>
       <div class="filter-group" style="min-width:200px;">
         <label>Tag da Unidade</label>
@@ -15628,8 +15630,32 @@ function carteiraPassaFiltros(r, f) {
   if (f.cnae && !f.cnae.has(carteiraCnaeChave(r))) return false;
   return true;
 }
+// Busca por vários CNPJs colados de uma vez (com ou sem pontos, um por linha ou separados por espaço,
+// vírgula ou ponto e vírgula). Com 2+ documentos no texto, a busca vira "qualquer um destes"; CNPJ
+// copiado do Excel como número perde os zeros à esquerda, então 12–13 dígitos são completados até 14.
+function carteiraCnpjsDaBusca(termo) {
+  const docs = (termo || '').split(/[\s,;|]+/).map(t => t.replace(/\D/g, '')).filter(d => d.length >= 11 && d.length <= 14)
+    .map(d => (d.length >= 12 ? d.padStart(14, '0') : d));
+  return docs.length >= 2 ? new Set(docs) : null;
+}
+let _carteiraBuscaCache = { termo: null, set: null };
+// Campo de uma linha só descarta as quebras de linha ao colar uma coluna do Excel (os CNPJs grudariam):
+// troca as quebras por espaço antes de inserir.
+function colarListaNoCampo(e) {
+  const t = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+  if (!/[\r\n\t]/.test(t)) return;
+  e.preventDefault();
+  const el = e.target, limpo = t.replace(/[\r\n\t]+/g, ' ').trim();
+  el.setRangeText(limpo, el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length, 'end');
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
 function carteiraPassaBusca(r, termo, termoDigitos) {
   if (!termo) return true;
+  if (_carteiraBuscaCache.termo !== termo) _carteiraBuscaCache = { termo, set: carteiraCnpjsDaBusca(termo) };
+  if (_carteiraBuscaCache.set) {
+    const d = (r['CNPJ'] || '').replace(/\D/g, '');
+    return _carteiraBuscaCache.set.has(d.length >= 12 ? d.padStart(14, '0') : d);
+  }
   const razao = (r['Razão Social'] || '').toLowerCase();
   const cnpj = (r['CNPJ'] || '').replace(/\D/g, '');
   return razao.includes(termo) || !!(termoDigitos && cnpj.includes(termoDigitos));
@@ -15744,7 +15770,7 @@ function carteiraExportarCsv() {
   if (!linhas.length) { alert('Nenhum cliente para os filtros atuais.'); return; }
   const cab = ['CNPJ', 'Razão Social', 'Unidade', 'Carteira Associada', 'Cidade', 'UF', 'Classificação',
     'Linhas Voz', 'TM Voz (meses)', 'Faixa TM Voz', 'Apto Voz', 'Linhas BL', 'TM BL (meses)', 'Faixa TM BL', 'Apto BL',
-    'Telefone de Contato', 'Nome do ADM', 'CNAE', 'Descrição CNAE'];
+    'Telefone de Contato', 'Nome do ADM', 'CNAE', 'Descrição CNAE', 'Último consultor', 'Equipe', 'Carteira parceiro', 'Última negociação'];
   const sn = v => v ? 'Sim' : 'Não';
   const dados = linhas.map(r => [
     r['CNPJ'] || '', r['Razão Social'] || '', carteiraUnidade(r), carteiraAssociada(r) || '', r['DSC_MUNICIPIO'] || '', r['UF'] || '', r['Classificação'] || '',
@@ -15752,6 +15778,7 @@ function carteiraExportarCsv() {
     carteiraLinhasBL(r), carteiraTM_BL(r), carteiraLinhasBL(r) > 0 ? (carteiraFaixaDe(carteiraTM_BL(r), CARTEIRA_FAIXAS_TM) || '') : '', sn(carteiraLinhasBL(r) > 0 && carteiraAptoBL(r)),
     carteiraValor(r['Telefone de Contato']), carteiraValor(r['Nome do ADM']),
     carteiraCnaeFormatado(carteiraCnaeCodigo(r)), carteiraCnaeDescricao(r),
+    ...(u => [u.consultor || '', u.equipe || '', u.parceiro || '', u.data || ''])(carteiraUltimoAtendimento(r)),
   ]);
   const esc = v => '"' + String(v).replace(/"/g, '""') + '"';
   const csv = '﻿' + [cab, ...dados].map(l => l.map(esc).join(',')).join('\n');
@@ -16747,11 +16774,19 @@ function renderCarteiraBusca() {
     return;
   }
 
-  document.getElementById('carteira-table-area').innerHTML = `
+  const abas = `<div style="display:inline-flex;gap:4px;margin-left:12px;vertical-align:middle;">${[['clientes', 'Clientes'], ['analise', 'Análise']].map(([v, rot]) =>
+    `<button class="btn-secondary" onclick="carteiraTrocarVisaoResultado('${v}')" style="padding:4px 12px;font-size:12px;${CARTEIRA_VISAO_RESULTADO === v ? 'font-weight:700;border-color:var(--red,#b91c1c);color:var(--red,#b91c1c);' : ''}">${rot}</button>`).join('')}</div>`;
+  const cabecalho = `
     <div class="section-header">
-      <span class="section-title">Resultados</span>
+      <span class="section-title">Resultados${abas}</span>
       <span class="count-badge">${todos.length.toLocaleString('pt-BR')} cliente(s)${todos.length > 200 ? (carteiraExportacaoBloqueada() ? ' · mostrando os 200 primeiros — refine a busca/filtros para ver os demais' : ' · mostrando os 200 primeiros — use "Extrair CSV" para todos') : ''}</span>
-    </div>
+    </div>`;
+  if (CARTEIRA_VISAO_RESULTADO === 'analise') {
+    document.getElementById('carteira-table-area').innerHTML = cabecalho + carteiraTabelaAnalise(resultados);
+    return;
+  }
+
+  document.getElementById('carteira-table-area').innerHTML = cabecalho + `
     <div class="table-wrap"><div class="table-scroll">
       <table>
         <thead><tr>
@@ -16782,6 +16817,62 @@ function renderCarteiraBusca() {
         </tbody>
       </table>
     </div></div>`;
+}
+
+// ── Resultados › Análise ─────────────────────────────────────────────────────
+// CNPJ, razão social, linhas e TM de voz, último consultor que atendeu, equipe (ou carteira do
+// parceiro) e data da última negociação. Consultor/equipe/data vêm da aba 'baseneo' (o pedido mais
+// recente do CNPJ, em qualquer etapa); sem histórico lá, caem nas colunas da própria base do mês
+// (NEO VST / ULTIMA NEGOCIAÇÃO nas bases antigas; Associado(s) / Equipe na de dez/2026).
+let CARTEIRA_VISAO_RESULTADO = 'clientes';
+let _carteiraBaseNeoStatus = null; // null | 'carregando' | 'ok' | 'erro'
+function carteiraTrocarVisaoResultado(v) {
+  CARTEIRA_VISAO_RESULTADO = v;
+  if (v === 'analise' && !BASENEO_MAPA && _carteiraBaseNeoStatus !== 'carregando') {
+    _carteiraBaseNeoStatus = 'carregando';
+    carregarBaseNeo().then(() => { _carteiraBaseNeoStatus = 'ok'; }).catch(e => { console.error('baseneo:', e); _carteiraBaseNeoStatus = 'erro'; })
+      .finally(() => { if (CARTEIRA_VISAO_RESULTADO === 'analise') renderCarteiraBusca(); });
+  }
+  renderCarteiraBusca();
+}
+function carteiraUltimoAtendimento(r) {
+  const cnpj = (r['CNPJ'] || '').replace(/\D/g, '');
+  const hist = (cnpj && BASENEO_MAPA?.get(cnpj)) || [];
+  const ult = hist.reduce((a, h) => (!a || h.ts >= a.ts) ? h : a, null);
+  const parceiro = carteiraAssociada(r) || carteiraValor(r['Associado(s)']);
+  // base de dez/2026: coluna "Equipe" traz "Sem equipe Maria ou Laura" quando não tem equipe — conta como vazio
+  const equipeBase = carteiraValor(r['NEO VST (EQUIPE)']) || (/^sem equipe/i.test(carteiraValor(r['Equipe'])) ? '' : carteiraValor(r['Equipe']));
+  if (ult) {
+    const d = ult.ts ? new Date(ult.ts) : null;
+    return { consultor: ult.consultor, equipe: ult.equipe || equipeBase, parceiro, data: d ? d.toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '', ts: ult.ts, etapa: ult.etapa };
+  }
+  const dataBase = carteiraValor(r['ULTIMA NEGOCIAÇÃO']) || carteiraValor(r['ULTIMA NEGOCIACAO']);
+  return { consultor: carteiraValor(r['NEO VST (CONSULTOR)']), equipe: equipeBase, parceiro, data: dataBase, ts: 0, etapa: '' };
+}
+function carteiraTabelaAnalise(resultados) {
+  const aviso = _carteiraBaseNeoStatus === 'carregando'
+    ? '<div style="font-size:12px;color:var(--text-3);margin:6px 0;">Carregando o histórico de negociações (aba baseneo)…</div>'
+    : _carteiraBaseNeoStatus === 'erro'
+      ? '<div style="font-size:12px;color:var(--red-sem);margin:6px 0;">Não consegui ler o histórico de negociações (aba baseneo) — mostrando só o que está na base do mês.</div>' : '';
+  const linhas = resultados.map((r, idx) => {
+    const u = carteiraUltimoAtendimento(r);
+    const equipeOuParceiro = u.equipe
+      ? escapeHtml(u.equipe) + (u.parceiro ? ` <span style="color:var(--text-3);font-size:11px">· parceiro ${escapeHtml(u.parceiro)}</span>` : '')
+      : (u.parceiro ? `<span title="Carteira de parceiro">Parceiro: ${escapeHtml(u.parceiro)}</span>` : '—');
+    return `<tr>
+      <td style="font-family:monospace;font-size:12px;white-space:nowrap">${escapeHtml(r['CNPJ'] || '—')}</td>
+      <td style="font-weight:500"><span class="cliente-drill-link" onclick="carteiraAbrirDetalhe(${idx})">${escapeHtml(r['Razão Social'] || '—')}</span></td>
+      <td class="center">${carteiraLinhas(r)}</td>
+      <td class="center">${carteiraLinhas(r) > 0 ? carteiraTM(r) : '—'}</td>
+      <td style="font-size:12px">${escapeHtml(u.consultor || '—')}${u.etapa ? ` <span style="color:var(--text-3);font-size:11px">· ${escapeHtml(u.etapa.toLowerCase())}</span>` : ''}</td>
+      <td style="font-size:12px">${equipeOuParceiro}</td>
+      <td class="center" style="font-size:12px;white-space:nowrap">${escapeHtml(u.data || '—')}</td>
+    </tr>`;
+  }).join('');
+  return `${aviso}<div class="table-wrap"><div class="table-scroll"><table>
+    <thead><tr><th>CNPJ</th><th style="width:24%">Razão Social</th><th class="center">Linhas Voz</th><th class="center">TM Voz (meses)</th>
+      <th>Último consultor</th><th>Equipe / carteira parceiro</th><th class="center">Última negociação</th></tr></thead>
+    <tbody>${linhas}</tbody></table></div></div>`;
 }
 
 function carteiraAbrirDetalhe(idx) {

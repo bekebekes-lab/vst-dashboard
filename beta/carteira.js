@@ -15,6 +15,22 @@ import { abrirDetalheRegistro } from './detalhe.js';
 
 const CORES_CLASSE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948', '#94a3b8'];
 const LIMITE = 200;
+
+// Aba 'baseneo' (mesma leitura de beta/churn.js carregarBaseNeo): CNPJ (só dígitos) -> [{ consultor, equipe, etapa, ts }].
+async function carregarBaseNeoCarteira() {
+  const dados = await C.baixarBase('baseneo');
+  const mapa = new Map();
+  dados.forEach(l => {
+    const cnpj = (l['CPF-CNPJ'] || '').replace(/\D/g, '');
+    const consultor = C.valor(l['USUARIO']), equipe = C.valor(l['EQUIPE']);
+    if (!cnpj || (!consultor && !equipe)) return;
+    const m = (l['ÚLTIMA'] || l['ULTIMA'] || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    const ts = m ? Date.UTC(+m[3], +m[2] - 1, +m[1]) : 0;
+    if (!mapa.has(cnpj)) mapa.set(cnpj, []);
+    mapa.get(cnpj).push({ consultor, equipe, etapa: (l['ETAPA'] || '').trim().toUpperCase(), ts });
+  });
+  return mapa;
+}
 const pct = (v, t) => (t ? Math.round((v / t) * 100) : 0);
 
 // ── Comparativo (churn entre carteiras) ─────────────────────────────────────
@@ -42,13 +58,13 @@ const comMapaDaBase = fn => { C.resetCampos(); try { return fn(); } finally { C.
 
 // ctx() => { perfil }
 export function criarCarteira(host, ctx) {
-  const st = { dados: [], base: null, bases: [], visao12: false, iniciou: false, req: 0, f: { revenda: '', uf: '', associada: '', tmVoz: [], tmBL: [], cnae: [] }, busca: '', resultados: [],
+  const st = { dados: [], base: null, bases: [], visao12: false, iniciou: false, req: 0, f: { revenda: '', uf: '', associada: '', tmVoz: [], tmBL: [], cnae: [] }, busca: '', resultados: [], visaoRes: 'clientes', baseneo: null, baseneoStatus: null,
     comp: { ativo: false, sel: new Set(), req: 0, ult: null, col: null, asc: true } };
 
   host.innerHTML = `
     <section class="painel prod-ctl-painel"><div class="prod-ctl">
       <label class="chip chip-sel"><span>Base (mês)</span><select id="c-base" aria-label="Base"></select></label>
-      <label class="busca"><input type="search" id="c-busca" placeholder="Buscar CNPJ ou razão social" autocomplete="off" aria-label="Buscar CNPJ ou razão social"></label>
+      <label class="busca"><input type="search" id="c-busca" placeholder="CNPJ, razão social ou vários CNPJs colados" title="Cole vários CNPJs de uma vez (com ou sem pontos) para ver todos esses clientes" autocomplete="off" aria-label="Buscar CNPJ ou razão social"></label>
       <label class="chip chip-sel"><span>Tag da Unidade</span><select id="c-revenda" aria-label="Tag da unidade"></select></label>
       <label class="chip chip-sel"><span>UF</span><select id="c-uf" aria-label="UF"></select></label>
       <label class="chip chip-sel"><span>Carteira associada</span><select id="c-assoc" aria-label="Carteira associada"></select></label>
@@ -78,7 +94,16 @@ export function criarCarteira(host, ctx) {
     return true;
   };
   const algumFiltro = f => !!(f.revenda || f.uf || f.associada || f.tmVoz.length || f.tmBL.length || f.cnae.length);
-  const passaBusca = (r, termo, dig) => { if (!termo) return true; return (r['Razão Social'] || '').toLowerCase().includes(termo) || !!(dig && (r['CNPJ'] || '').replace(/\D/g, '').includes(dig)); };
+  // Vários CNPJs colados de uma vez (com ou sem pontos, por linha/espaço/vírgula): com 2+ documentos a busca vira
+  // "qualquer um destes"; 12–13 dígitos (zeros perdidos no Excel) são completados até 14. Igual a carteiraPassaBusca do index.html.
+  const cnpjsDaBusca = termo => { const d = (termo || '').split(/[\s,;|]+/).map(t => t.replace(/\D/g, '')).filter(x => x.length >= 11 && x.length <= 14).map(x => (x.length >= 12 ? x.padStart(14, '0') : x)); return d.length >= 2 ? new Set(d) : null; };
+  let cacheBusca = { termo: null, set: null };
+  const passaBusca = (r, termo, dig) => {
+    if (!termo) return true;
+    if (cacheBusca.termo !== termo) cacheBusca = { termo, set: cnpjsDaBusca(termo) };
+    if (cacheBusca.set) { const d = (r['CNPJ'] || '').replace(/\D/g, ''); return cacheBusca.set.has(d.length >= 12 ? d.padStart(14, '0') : d); }
+    return (r['Razão Social'] || '').toLowerCase().includes(termo) || !!(dig && (r['CNPJ'] || '').replace(/\D/g, '').includes(dig));
+  };
 
   // opções de cada filtro restringidas pelos OUTROS (cascata nos dois sentidos)
   function atualizarOpcoes() {
@@ -175,11 +200,47 @@ export function criarCarteira(host, ctx) {
     st.resultados = res;
     if (!res.length) { $('#c-tabela').innerHTML = '<section class="painel"><div class="vazio">Nenhum cliente encontrado.</div></section>'; return; }
     const sn = v => (v ? '<span class="txt-pos">Sim</span>' : '<span class="prod-dica">Não</span>');
-    $('#c-tabela').innerHTML = `<section class="painel"><header class="painel-cab"><div class="painel-tit"><h2>Resultados</h2><p>${fmtInt(todos.length)} cliente(s)${todos.length > LIMITE ? (bloqueiaCsv() ? ` · mostrando os ${LIMITE} primeiros — refine a busca/filtros` : ` · mostrando os ${LIMITE} primeiros — use "Extrair CSV" para a lista completa`) : ''}</p></div></header>
+    const cab = `<header class="painel-cab"><div class="painel-tit"><h2>Resultados</h2><p>${fmtInt(todos.length)} cliente(s)${todos.length > LIMITE ? (bloqueiaCsv() ? ` · mostrando os ${LIMITE} primeiros — refine a busca/filtros` : ` · mostrando os ${LIMITE} primeiros — use "Extrair CSV" para a lista completa`) : ''}</p></div>
+      <div class="seg" role="group" aria-label="Visão dos resultados">${[['clientes', 'Clientes'], ['analise', 'Análise']].map(([v, rot]) => `<button type="button" class="seg-btn${st.visaoRes === v ? ' ativo' : ''}" data-cvisao="${v}" aria-pressed="${st.visaoRes === v}">${rot}</button>`).join('')}</div></header>`;
+    if (st.visaoRes === 'analise') { $('#c-tabela').innerHTML = `<section class="painel">${cab}<div class="painel-corpo">${tabelaAnalise(res)}</div></section>`; return; }
+    $('#c-tabela').innerHTML = `<section class="painel">${cab}
       <div class="painel-corpo"><div class="tab-wrap"><table class="tab"><thead><tr><th>CNPJ</th><th>Razão Social</th><th>Unidade</th><th>Cidade/UF</th><th>CNAE</th><th class="num">Linhas Voz</th><th class="num">TM Voz</th><th>Apto Voz</th><th class="num">Linhas BL</th><th class="num">TM BL</th><th>Apto BL</th><th>Classe</th></tr></thead>
       <tbody>${res.map((r, i) => `<tr><td style="font-family:monospace;font-size:12px">${esc(r['CNPJ'] || '—')}</td><td><button type="button" class="lnk" data-det="${i}">${esc(r['Razão Social'] || '—')}</button></td><td>${esc(C.unidade(r))}</td><td>${esc(r['DSC_MUNICIPIO'] || '—')}/${esc(r['UF'] || '—')}</td>
         <td style="white-space:nowrap" title="${esc(C.cnaeDescricao(r))}">${esc(C.cnaeFormatado(C.cnaeCodigo(r)) || '—')}</td><td class="num">${C.linhas(r)}</td><td class="num">${C.tm(r)}</td><td>${sn(C.linhas(r) > 0 && C.aptoBase(C.tm(r), r['Classificação'], st.visao12))}</td>
         <td class="num">${C.linhasBL(r)}</td><td class="num">${C.tmBL(r)}</td><td>${sn(C.linhasBL(r) > 0 && C.aptoBase(C.tmBL(r), r['Classificação'], st.visao12))}</td><td>${esc(r['Classificação'] || '—')}</td></tr>`).join('')}</tbody></table></div></div></section>`;
+  }
+
+  // ── Resultados › Análise (igual a carteiraTabelaAnalise do index.html) ──────────
+  // Último consultor / equipe / data vêm da aba 'baseneo' (pedido mais recente do CNPJ, qualquer etapa); sem
+  // histórico lá, caem nas colunas da base do mês (NEO VST / ULTIMA NEGOCIAÇÃO; Associado(s) / Equipe em dez/2026).
+  function ultimoAtendimento(r) {
+    const cnpj = (r['CNPJ'] || '').replace(/\D/g, '');
+    const hist = (cnpj && st.baseneo?.get(cnpj)) || [];
+    const ult = hist.reduce((a, h) => (!a || h.ts >= a.ts) ? h : a, null);
+    const parceiro = C.associada(r) || C.valor(r['Associado(s)']);
+    const eqMes = C.valor(r['Equipe']);
+    const equipeBase = C.valor(r['NEO VST (EQUIPE)']) || (/^sem equipe/i.test(eqMes) ? '' : eqMes);
+    if (ult) return { consultor: ult.consultor, equipe: ult.equipe || equipeBase, parceiro, data: ult.ts ? new Date(ult.ts).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '', etapa: ult.etapa };
+    return { consultor: C.valor(r['NEO VST (CONSULTOR)']), equipe: equipeBase, parceiro, data: C.valor(r['ULTIMA NEGOCIAÇÃO']) || C.valor(r['ULTIMA NEGOCIACAO']), etapa: '' };
+  }
+  function tabelaAnalise(res) {
+    const aviso = st.baseneoStatus === 'carregando' ? '<div class="prod-dica" style="margin-bottom:var(--e2)"><span class="spinner"></span> Carregando o histórico de negociações (aba baseneo)…</div>'
+      : st.baseneoStatus === 'erro' ? '<div class="txt-neg" style="margin-bottom:var(--e2)">Não consegui ler o histórico de negociações (aba baseneo) — mostrando só o que está na base do mês.</div>' : '';
+    return `${aviso}<div class="tab-wrap"><table class="tab"><thead><tr><th>CNPJ</th><th>Razão Social</th><th class="num">Linhas Voz</th><th class="num">TM Voz (meses)</th><th>Último consultor</th><th>Equipe / carteira parceiro</th><th>Última negociação</th></tr></thead><tbody>${res.map((r, i) => {
+      const u = ultimoAtendimento(r);
+      const eq = u.equipe ? esc(u.equipe) + (u.parceiro ? ` <span class="prod-dica">· parceiro ${esc(u.parceiro)}</span>` : '') : (u.parceiro ? `Parceiro: ${esc(u.parceiro)}` : '—');
+      return `<tr><td style="font-family:monospace;font-size:12px;white-space:nowrap">${esc(r['CNPJ'] || '—')}</td><td><button type="button" class="lnk" data-det="${i}">${esc(r['Razão Social'] || '—')}</button></td><td class="num">${C.linhas(r)}</td><td class="num">${C.linhas(r) > 0 ? C.tm(r) : '—'}</td>
+        <td>${esc(u.consultor || '—')}${u.etapa ? ` <span class="prod-dica">· ${esc(u.etapa.toLowerCase())}</span>` : ''}</td><td>${eq}</td><td style="white-space:nowrap">${esc(u.data || '—')}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+  }
+  function trocarVisaoResultado(v) {
+    st.visaoRes = v;
+    if (v === 'analise' && !st.baseneo && st.baseneoStatus !== 'carregando') {
+      st.baseneoStatus = 'carregando';
+      carregarBaseNeoCarteira().then(m => { st.baseneo = m; st.baseneoStatus = 'ok'; }).catch(e => { console.error('baseneo:', e); st.baseneoStatus = 'erro'; })
+        .finally(() => { if (st.visaoRes === 'analise') desenharBusca(); });
+    }
+    desenharBusca();
   }
 
   // ── Comparativo (churn entre carteiras) ──────────────────────────────────────
@@ -306,12 +367,13 @@ export function criarCarteira(host, ctx) {
     const f = st.f, termo = ($('#c-busca').value || '').trim().toLowerCase(), dig = termo.replace(/\D/g, '');
     const ls = st.dados.filter(r => passaFiltros(r, f) && passaBusca(r, termo, dig));
     if (!ls.length) { alert('Nenhum cliente para os filtros atuais.'); return; }
-    const cab = ['CNPJ', 'Razão Social', 'Unidade', 'Carteira Associada', 'Cidade', 'UF', 'Classificação', 'Linhas Voz', 'TM Voz (meses)', 'Faixa TM Voz', 'Apto Voz', 'Linhas BL', 'TM BL (meses)', 'Faixa TM BL', 'Apto BL', 'Telefone de Contato', 'Nome do ADM', 'CNAE', 'Descrição CNAE'];
+    const cab = ['CNPJ', 'Razão Social', 'Unidade', 'Carteira Associada', 'Cidade', 'UF', 'Classificação', 'Linhas Voz', 'TM Voz (meses)', 'Faixa TM Voz', 'Apto Voz', 'Linhas BL', 'TM BL (meses)', 'Faixa TM BL', 'Apto BL', 'Telefone de Contato', 'Nome do ADM', 'CNAE', 'Descrição CNAE', 'Último consultor', 'Equipe', 'Carteira parceiro', 'Última negociação'];
     const sn = v => (v ? 'Sim' : 'Não'), ap = (t, r) => C.aptoBase(t, r['Classificação'], st.visao12);
     const dados = ls.map(r => [r['CNPJ'] || '', r['Razão Social'] || '', C.unidade(r), C.associada(r) || '', r['DSC_MUNICIPIO'] || '', r['UF'] || '', r['Classificação'] || '',
       C.linhas(r), C.tm(r), C.linhas(r) > 0 ? (C.faixaDe(C.tm(r), C.FAIXAS_TM) || '') : '', sn(C.linhas(r) > 0 && ap(C.tm(r), r)),
       C.linhasBL(r), C.tmBL(r), C.linhasBL(r) > 0 ? (C.faixaDe(C.tmBL(r), C.FAIXAS_TM) || '') : '', sn(C.linhasBL(r) > 0 && ap(C.tmBL(r), r)),
-      C.valor(r['Telefone de Contato']), C.valor(r['Nome do ADM']), C.cnaeFormatado(C.cnaeCodigo(r)), C.cnaeDescricao(r)]);
+      C.valor(r['Telefone de Contato']), C.valor(r['Nome do ADM']), C.cnaeFormatado(C.cnaeCodigo(r)), C.cnaeDescricao(r),
+      ...(u => [u.consultor || '', u.equipe || '', u.parceiro || '', u.data || ''])(ultimoAtendimento(r))]);
     const e = v => '"' + String(v).replace(/"/g, '""') + '"';
     const csv = '﻿' + [cab, ...dados].map(l => l.map(e).join(',')).join('\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
@@ -329,9 +391,19 @@ export function criarCarteira(host, ctx) {
   $('#c-comp-ativo').addEventListener('change', e => { st.comp.ativo = e.target.checked; if (!st.comp.ativo) { st.comp.sel.clear(); st.comp.req++; } desenharComparativo(); });
   $('#c-12m').addEventListener('change', e => { st.visao12 = e.target.checked; desenhar(); });
   let t; $('#c-busca').addEventListener('input', () => { clearTimeout(t); t = setTimeout(desenharBusca, 250); });
+  // campo de uma linha descarta as quebras ao colar uma coluna do Excel (os CNPJs grudariam): troca por espaço
+  $('#c-busca').addEventListener('paste', e => {
+    const tx = e.clipboardData?.getData('text') || '';
+    if (!/[\r\n\t]/.test(tx)) return;
+    e.preventDefault();
+    const el = e.target;
+    el.setRangeText(tx.replace(/[\r\n\t]+/g, ' ').trim(), el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length, 'end');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   $('#c-csv').addEventListener('click', exportarCsv);
   host.addEventListener('click', e => {
     const d = e.target.closest('[data-det]'); if (d) return detalhe(Number(d.dataset.det));
+    const vr = e.target.closest('[data-cvisao]'); if (vr) return trocarVisaoResultado(vr.dataset.cvisao);
     const b = e.target.closest('[data-cbase]');
     if (b) { const t = b.dataset.cbase, on = !st.comp.sel.has(t); on ? st.comp.sel.add(t) : st.comp.sel.delete(t); b.classList.toggle('ativo', on); b.setAttribute('aria-pressed', on); return calcularComparativo(); }
     if (e.target.closest('[data-cbase-todas]')) { host.querySelectorAll('[data-cbase]').forEach(x => { st.comp.sel.add(x.dataset.cbase); x.classList.add('ativo'); x.setAttribute('aria-pressed', true); }); return calcularComparativo(); }

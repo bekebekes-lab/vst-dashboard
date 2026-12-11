@@ -402,7 +402,22 @@ def abrir_planilha():
     if creds is None:
         raise SystemExit("GOOGLE_CREDENTIALS não é um JSON válido")
     cred = Credentials.from_service_account_info(creds, scopes=["https://www.googleapis.com/auth/spreadsheets"])
-    return gspread.authorize(cred).open_by_key(os.environ["CARTEIRA_SHEET_ID"].strip())
+    cliente = gspread.authorize(cred)
+    # A Carteira pode estar dividida em vários arquivos: CARTEIRA_SHEET_ID aceita IDs separados por
+    # vírgula (do mais antigo para o mais novo). Devolve um objeto com .worksheets() juntando todos.
+    return _PlanilhasJuntas([cliente.open_by_key(i) for i in ids_carteira()])
+
+
+def ids_carteira():
+    return [i.strip() for i in os.environ.get("CARTEIRA_SHEET_ID", "").split(",") if i.strip()]
+
+
+class _PlanilhasJuntas:
+    def __init__(self, planilhas):
+        self.planilhas = planilhas
+
+    def worksheets(self):
+        return [ws for p in self.planilhas for ws in p.worksheets()]
 
 
 def executar():

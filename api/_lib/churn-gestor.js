@@ -26,7 +26,7 @@
 //  - devolver, atribuir e editar: só quem tem a aba Churn completa.
 import { requireAuth, getUsuarioDashboard } from './auth.js';
 import { getEscopoTravado, linhaDentroDoEscopo, normalizarNomeEquipe } from './escopo.js';
-import { lerColunas } from './gsheets.js';
+import { lerColunas, idsCarteira, idDaAbaCarteira } from './gsheets.js';
 
 const SUPA_URL = 'https://kzlchetrpsfefwybaaoy.supabase.co';
 // Quem pode receber churn (nunca consultor).
@@ -101,8 +101,9 @@ function tsData(s) {
 
 async function baseNeo() {
   if (_base && Date.now() - _base.em < TTL_BASE) return _base.mapa;
-  const id = process.env.GOOGLE_SHEETS_CARTEIRA_ID;
-  if (!id) throw new ErroHttp(500, 'Planilha da Carteira não configurada no servidor');
+  if (!idsCarteira().length) throw new ErroHttp(500, 'Planilha da Carteira não configurada no servidor');
+  const id = await idDaAbaCarteira('baseneo');   // a Carteira pode estar em mais de um arquivo
+  if (!id) throw new ErroHttp(500, 'Aba "baseneo" não encontrada na planilha da Carteira');
   const c = await lerColunas(id, 'baseneo', ['CPF-CNPJ', 'ETAPA', 'ULTIMA', 'USUARIO', 'EQUIPE']);
   const mapa = new Map();
   const n = c['CPF-CNPJ'].length;

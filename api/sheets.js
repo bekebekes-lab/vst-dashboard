@@ -13,6 +13,7 @@ import { createSign } from 'crypto';
 import { requireAuth, getUsuarioDashboard } from './_lib/auth.js';
 import { getEscopoTravado, linhaDentroDoEscopo, normalizarNomeEquipe, getCarteiraCodigosPermitidos, carteiraCodigoDoTerritorio } from './_lib/escopo.js';
 import { ehAbaBaseCRM, canonicalizarCabecalho } from './_lib/colunas-crm.js';
+import { idsCarteira, mapaAbasCarteira, idDaAbaCarteira } from './_lib/gsheets.js';
 
 function base64url(input) {
   return Buffer.from(input)
@@ -82,7 +83,7 @@ export default async function handler(req, res) {
   // já existente no cliente.
   const PLANILHAS = {
     basecrm: process.env.GOOGLE_SHEETS_ID,
-    carteira: process.env.GOOGLE_SHEETS_CARTEIRA_ID,
+    carteira: idsCarteira()[0],   // pode ter vários arquivos (ver idsCarteira); a aba certa é resolvida mais abaixo
   };
   const { action, sheet, planilha } = req.query;
   const sheetId = PLANILHAS[planilha] || PLANILHAS.basecrm;
@@ -122,12 +123,31 @@ export default async function handler(req, res) {
     }
   }
 
+  // Carteira dividida em mais de um arquivo: a lista junta as abas de todos e cada aba
+  // é lida no arquivo onde está (ver mapaAbasCarteira em api/_lib/gsheets.js).
+  let sheetIdAlvo = sheetId;
+  if (planilha === 'carteira') {
+    try {
+      if (action === 'list') {
+        const titulos = [...(await mapaAbasCarteira(true)).keys()];
+        return res.status(200).json({ sheets: titulos.map(title => ({ properties: { title } })) });
+      }
+      if (action === 'values' && sheet) {
+        const id = await idDaAbaCarteira(sheet);
+        if (!id) return res.status(404).json({ error: `Aba "${sheet}" não encontrada na Carteira` });
+        sheetIdAlvo = id;
+      }
+    } catch (e) {
+      return res.status(500).json({ error: e.message });
+    }
+  }
+
   let url;
   if (action === 'list') {
     url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}?fields=sheets.properties.title`;
   } else if (action === 'values') {
     if (!sheet) return res.status(400).json({ error: 'Parâmetro "sheet" é obrigatório para action=values' });
-    url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${encodeURIComponent(sheet)}`;
+    url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetIdAlvo}/values/${encodeURIComponent(sheet)}`;
   } else {
     return res.status(400).json({ error: 'Parâmetro "action" inválido (use "list" ou "values")' });
   }

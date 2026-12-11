@@ -82,3 +82,33 @@ export async function lerColunas(sheetId, titulo, nomes) {
   });
   return out;
 }
+
+// ── Carteira em mais de um arquivo ───────────────────────────────────────────
+// A planilha da Carteira ficou pesada e foi dividida: GOOGLE_SHEETS_CARTEIRA_ID aceita vários IDs
+// separados por vírgula, do arquivo MAIS ANTIGO para o MAIS NOVO (ex.: "VST 2" com as bases até
+// nov/2026, "VST 3" de dez/2026 em diante). Para quem lê, continua sendo uma planilha só: a lista
+// de abas junta os arquivos e cada aba é buscada no arquivo onde está. Aba com o mesmo nome em
+// dois arquivos: vale a do arquivo mais novo.
+export function idsCarteira() {
+  return (process.env.GOOGLE_SHEETS_CARTEIRA_ID || '').split(',').map(s => s.trim()).filter(Boolean);
+}
+
+let _mapaCarteira = null; // { mapa: Map(título -> id), em }
+const TTL_MAPA_CARTEIRA = 5 * 60 * 1000;
+
+export async function mapaAbasCarteira(forcar = false) {
+  if (!forcar && _mapaCarteira && Date.now() - _mapaCarteira.em < TTL_MAPA_CARTEIRA) return _mapaCarteira.mapa;
+  const ids = idsCarteira();
+  const listas = await Promise.all(ids.map(id => listarAbas(id)));
+  const mapa = new Map();
+  listas.forEach((titulos, i) => titulos.forEach(t => mapa.set(t, ids[i])));
+  _mapaCarteira = { mapa, em: Date.now() };
+  return mapa;
+}
+
+// ID do arquivo que tem a aba; aba recém-criada (fora do cache) força uma releitura antes de desistir.
+export async function idDaAbaCarteira(titulo) {
+  let id = (await mapaAbasCarteira()).get(titulo);
+  if (!id) id = (await mapaAbasCarteira(true)).get(titulo);
+  return id || null;
+}
